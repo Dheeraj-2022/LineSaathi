@@ -1,0 +1,13 @@
+rules_version = '2';
+// LineSaathi: browsers never talk to Firestore directly.
+// All reads and writes go through the FastAPI backend (service account, Admin SDK),
+// where the write gate enforces role, organisation, state machine and spend limits.
+// Denying all client access means a leaked web config can never bypass the gate,
+// and audit_events / approval_decisions can never be modified or deleted by a user.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

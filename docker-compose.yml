@@ -1,0 +1,35 @@
+# Local production-like run: LineSaathi on the Firestore emulator.
+#   docker compose up --build
+#   docker compose run --rm seed        # load demo data into the emulator (first time)
+# Then open http://localhost:8080
+services:
+  firestore:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: gcloud emulators firestore start --host-port=0.0.0.0:8085
+    ports: ["8085:8085"]
+
+  app:
+    build: .
+    depends_on: [firestore]
+    ports: ["8080:8080"]
+    environment:
+      STORE_BACKEND: firestore
+      FIRESTORE_EMULATOR_HOST: firestore:8085
+      FIRESTORE_PROJECT: linesaathi-local
+      GOOGLE_CLOUD_PROJECT: linesaathi-local
+      SEED_ON_STARTUP: "true"
+      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-gemini-3.8-live}
+      CORS_ORIGINS: http://localhost:8080
+
+  seed:
+    build: .
+    profiles: [tools]
+    depends_on: [firestore]
+    environment:
+      STORE_BACKEND: firestore
+      FIRESTORE_EMULATOR_HOST: firestore:8085
+      FIRESTORE_PROJECT: linesaathi-local
+      GOOGLE_CLOUD_PROJECT: linesaathi-local
+    command: python -m app.seed.seed_data
