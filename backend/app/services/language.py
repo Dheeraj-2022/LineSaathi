@@ -1,6 +1,6 @@
-﻿"""Multilingual normalisation for Hindi / Kannada / Tamil / English and code-switched speech.
+﻿"""Multilingual normalisation for Hindi / Kannada / Tamil / Telugu / English and code-switched speech.
 
-Speech transcripts may arrive in native script (Devanagari, Kannada, Tamil) or
+Speech transcripts may arrive in native script (Devanagari, Kannada, Tamil, Telugu) or
 romanised. We normalise both to a romanised keyword space used for alias matching,
 intent detection and part-number capture. This is deliberately lexical and
 deterministic: identities are always resolved against the database, never guessed.
@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-SUPPORTED_LANGUAGES = {"hi": "Hindi / Hinglish", "en": "English", "kn": "Kannada", "ta": "Tamil"}
+SUPPORTED_LANGUAGES = {"hi": "Hindi / Hinglish", "en": "English", "kn": "Kannada", "ta": "Tamil", "te": "Telugu"}
 
 # Native-script tokens -> romanised equivalents (domain vocabulary only).
 NATIVE_MAP = {
@@ -35,6 +35,13 @@ NATIVE_MAP = {
     "பிரஷர்": "pressure", "டிராப்": "drop", "மெஷின்": "machine", "இயந்திரம்": "machine", "காலி": "khaali", "லீக்": "leak",
     "சீல்": "seal", "கம்ப்ரசர்": "compressor", "ஓடுது": "odudhu", "ஸ்டார்ட்": "start", "போன": "pona", "மாசம்": "maasam",
     "மாதிரி": "maadhiri",
+    # Telugu
+    "లైన్": "line", "ప్రెస్": "press", "పెద్ద": "pedda", "చిన్న": "chinna", "అవును": "avunu", "సరే": "sare", "లేదు": "ledu",
+    "కాదు": "kaadu", "వద్దు": "vaddu", "ఆగిపోయింది": "aagipoyindi", "ఆగింది": "aagindi", "ప్రెషర్": "pressure",
+    "డ్రాప్": "drop", "మెషిన్": "machine", "మెషీన్": "machine", "యంత్రం": "machine", "ఖాళీ": "khaali", "లీక్": "leak",
+    "సీల్": "seal", "కంప్రెసర్": "compressor", "నడుస్తోంది": "nadustondi", "నడుస్తుంది": "nadustundi", "స్టార్ట్": "start",
+    "అయింది": "ayyindi", "అయ్యింది": "ayyindi", "ఉంది": "undi", "పోయిన": "poyina", "గత": "gata", "నెల": "nela",
+    "లాగా": "laaga", "లాగే": "laage", "ఆయిల్": "oil", "వేడి": "vedi",
 }
 
 DIGIT_WORDS = {
@@ -55,6 +62,10 @@ DIGIT_WORDS = {
     "ezhu": "7", "ettu": "8", "onbadhu": "9", "பூஜ்யம்": "0", "ஒன்று": "1", "ஒண்ணு": "1", "இரண்டு": "2", "ரெண்டு": "2",
     "மூன்று": "3", "மூணு": "3", "நான்கு": "4", "நாலு": "4", "ஐந்து": "5", "அஞ்சு": "5", "ஆறு": "6", "ஏழு": "7",
     "எட்டு": "8", "ஒன்பது": "9",
+    # Telugu
+    "sunna": "0", "okati": "1", "moodu": "3", "naalugu": "4", "edu": "7", "enimidi": "8", "tommidi": "9", "padi": "10",
+    "సున్నా": "0", "ఒకటి": "1", "రెండు": "2", "మూడు": "3", "నాలుగు": "4", "ఐదు": "5", "ఆరు": "6", "ఏడు": "7",
+    "ఎనిమిది": "8", "తొమ్మిది": "9", "పది": "10",
 }
 # "do" (Hindi two) collides with English "do"; it is only treated as a digit inside part-number spans.
 SPAN_DIGIT_WORDS = {"do": "2", "दो": "2"}
@@ -65,20 +76,26 @@ LETTER_NAMES = {
     "es": "s", "ess": "s", "ke": "k", "tee": "t", "vee": "v", "ex": "x", "why": "y", "zed": "z", "zee": "z",
     "एस": "s", "के": "k", "पी": "p", "आर": "r", "बी": "b", "सी": "c", "डी": "d", "एफ": "f", "एच": "h", "एम": "m",
     "ಎಸ್": "s", "ಕೆ": "k", "ಪಿ": "p", "ಆರ್": "r", "எஸ்": "s", "கே": "k", "பி": "p", "ஆர்": "r",
+    "ఎస్": "s", "కె": "k", "పి": "p", "ఆర్": "r",
 }
 
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 KANNADA_DIGITS = str.maketrans("೦೧೨೩೪೫೬೭೮೯", "0123456789")
 TAMIL_DIGITS = str.maketrans("௦௧௨௩௪௫௬௭௮௯", "0123456789")
+TELUGU_DIGITS = str.maketrans("౦౧౨౩౪౫౬౭౮౯", "0123456789")
 
 HINGLISH_MARKERS = {"ka", "ke", "ki", "hai", "ho", "gaya", "gayi", "nahi", "haan", "kya", "band", "jaisa", "bhi", "raha",
                     "rahi", "mein", "hua", "karo", "kar", "wala", "bada", "theek", "chalu", "mahine", "pichhle", "khaali", "ji"}
 KANNADA_MARKERS = {"ide", "illa", "aagide", "haudu", "dodda", "beku", "beda", "nintide", "nintu", "sari", "hoda", "tingalu", "haage"}
 TAMIL_MARKERS = {"irukku", "illai", "aama", "aam", "periya", "pochu", "aachu", "ninnuduchu", "vendaam", "odudhu", "maasam", "maadhiri", "pona"}
+TELUGU_MARKERS = {"undi", "ledu", "avunu", "pedda", "aagipoyindi", "aagindi", "ayyindi", "avutondi", "poyina", "nela", "laaga",
+                  "laage", "vaddu", "kaadu", "sare", "nadustondi", "nadustundi", "lo"}
 
 YES_WORDS = {"haan", "ha", "haa", "han", "haanji", "ji", "yes", "yeah", "yep", "ok", "okay", "theek", "sahi", "bilkul", "karo",
-             "confirm", "confirmed", "correct", "right", "haudu", "sari", "aama", "aam", "ama", "chalega", "kar"}
-NO_WORDS = {"nahi", "nahin", "na", "no", "nope", "mat", "cancel", "ruko", "wait", "illa", "beda", "illai", "vendaam", "galat", "wrong"}
+             "confirm", "confirmed", "correct", "right", "haudu", "sari", "aama", "aam", "ama", "chalega", "kar",
+             "avunu", "avnu", "sare"}
+NO_WORDS = {"nahi", "nahin", "na", "no", "nope", "mat", "cancel", "ruko", "wait", "illa", "beda", "illai", "vendaam", "galat", "wrong",
+            "ledu", "kaadu", "vaddu"}
 
 
 def detect_language(text: str) -> str:
@@ -88,18 +105,21 @@ def detect_language(text: str) -> str:
         return "kn"
     if re.search(r"[஀-௿]", text):
         return "ta"
+    if re.search(r"[ఀ-౿]", text):
+        return "te"
     toks = set(re.findall(r"[a-z]+", text.lower()))
-    scores = {"hi": len(toks & HINGLISH_MARKERS), "kn": len(toks & KANNADA_MARKERS), "ta": len(toks & TAMIL_MARKERS)}
+    scores = {"hi": len(toks & HINGLISH_MARKERS), "kn": len(toks & KANNADA_MARKERS), "ta": len(toks & TAMIL_MARKERS),
+              "te": len(toks & TELUGU_MARKERS)}
     best = max(scores, key=scores.get)
     return best if scores[best] > 0 else "en"
 
 
 def tokenize(text: str) -> list[str]:
     """Romanised, lower-cased tokens with native-script domain words mapped."""
-    t = unicodedata.normalize("NFC", text).translate(DEVANAGARI_DIGITS).translate(KANNADA_DIGITS).translate(TAMIL_DIGITS)
+    t = unicodedata.normalize("NFC", text).translate(DEVANAGARI_DIGITS).translate(KANNADA_DIGITS).translate(TAMIL_DIGITS).translate(TELUGU_DIGITS)
     t = t.lower().replace("₹", " ₹ ")
     # split letter/digit boundaries so "line3" -> "line 3", but keep part codes intact for later compaction
-    raw = re.findall(r"[\wऀ-ॿ஀-௿ಀ-೿]+", t)
+    raw = re.findall(r"[\wऀ-ॿ஀-௿ఀ-౿ಀ-೿]+", t)
     out: list[str] = []
     for tok in raw:
         tok = NATIVE_MAP.get(tok, tok)
@@ -165,6 +185,7 @@ SPOKEN_DIGITS = {
     "hi": ["zero", "ek", "do", "teen", "chaar", "paanch", "chheh", "saat", "aath", "nau"],
     "kn": ["ಸೊನ್ನೆ", "ಒಂದು", "ಎರಡು", "ಮೂರು", "ನಾಲ್ಕು", "ಐದು", "ಆರು", "ಏಳು", "ಎಂಟು", "ಒಂಬತ್ತು"],
     "ta": ["பூஜ்யம்", "ஒன்று", "இரண்டு", "மூன்று", "நான்கு", "ஐந்து", "ஆறு", "ஏழு", "எட்டு", "ஒன்பது"],
+    "te": ["సున్నా", "ఒకటి", "రెండు", "మూడు", "నాలుగు", "ఐదు", "ఆరు", "ఏడు", "ఎనిమిది", "తొమ్మిది"],
 }
 
 

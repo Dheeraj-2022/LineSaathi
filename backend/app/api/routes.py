@@ -636,7 +636,7 @@ def dashboard(actor: Actor = Depends(current_actor), store: DocumentStore = Depe
 
 class HandoverIn(BaseModel):
     hours: int = Field(8, ge=1, le=72)
-    languages: list[str] = ["en", "hi", "ta", "kn"]
+    languages: list[str] = ["en", "hi", "ta", "kn", "te"]
     factory_id: str | None = None
 
 

@@ -21,7 +21,7 @@ export function Handovers() {
     setBusy(true);
     setErr(null);
     try {
-      const h = await api.post<Handover>("/api/handovers", { hours, languages: ["en", "hi", "ta", "kn"] });
+      const h = await api.post<Handover>("/api/handovers", { hours, languages: ["en", "hi", "ta", "kn", "te"] });
       await list.reload();
       setSel(h.id);
     } catch (e) {

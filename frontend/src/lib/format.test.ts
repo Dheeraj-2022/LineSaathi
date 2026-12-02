@@ -27,6 +27,7 @@ describe("speech language", () => {
     expect(speechLang("hi")).toBe("hi-IN");
     expect(speechLang("kn")).toBe("kn-IN");
     expect(speechLang("ta")).toBe("ta-IN");
+    expect(speechLang("te")).toBe("te-IN");
     expect(speechLang("xx")).toBe("en-IN");
   });
 });

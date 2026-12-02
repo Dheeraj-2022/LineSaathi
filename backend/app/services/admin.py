@@ -24,7 +24,7 @@ INTEGRATION_KINDS = {
 
 def default_settings() -> dict:
     return {"currency": "INR", "role_limits": dict(DEFAULT_ROLE_LIMITS), "approval_chain": list(APPROVAL_CHAIN),
-            "languages": ["hi", "en", "ta", "kn"], "require_spoken_readback": True}
+            "languages": ["hi", "en", "ta", "kn", "te"], "require_spoken_readback": True}
 
 
 def _audited(store: DocumentStore, actor: Actor | None, org_id: str, writes, action: str, entity_type: str, entity_id: str,

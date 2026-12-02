@@ -1,6 +1,6 @@
 """Shift handover generation - deterministic, multilingual, built from committed records only.
 
-Templates are rendered in English, Hindi, Tamil and Kannada so every person reads
+Templates are rendered in English, Hindi, Tamil, Kannada and Telugu so every person reads
 the handover in their own language. When Gemini is configured, a free-form
 polished summary can be added, but the structured items (numbers, codes,
 amounts) always come from the database, never from the model.
@@ -28,6 +28,9 @@ T = {
     "kn": {"title": "ಶಿಫ್ಟ್ ಹಸ್ತಾಂತರ", "closed": "ಮುಗಿದ ಕೆಲಸಗಳು", "open": "ಇನ್ನೂ ತೆರೆದಿರುವ ಕೆಲಸಗಳು", "approvals": "ಅನುಮೋದನೆಗೆ ಕಾಯುತ್ತಿದೆ",
            "mismatch": "ಸ್ಟೋರ್ಸ್ ಸ್ಟಾಕ್ ವ್ಯತ್ಯಾಸ", "none": "ಏನೂ ಇಲ್ಲ", "down": "ಡೌನ್‌ಟೈಮ್", "cause": "ಕಾರಣ", "parts": "ಭಾಗಗಳು",
            "state": "ಸ್ಥಿತಿ"},
+    "te": {"title": "షిఫ్ట్ హ్యాండోవర్", "closed": "పూర్తయిన పనులు", "open": "ఇంకా తెరిచి ఉన్న పనులు", "approvals": "ఆమోదం కోసం వేచి ఉంది",
+           "mismatch": "స్టోర్స్ స్టాక్ తేడాలు", "none": "ఏమీ లేదు", "down": "డౌన్‌టైమ్", "cause": "కారణం", "parts": "భాగాలు",
+           "state": "స్థితి"},
 }
 
 
@@ -69,7 +72,7 @@ def generate_handover(store, actor: Actor, *, hours: int = 8, factory_id: str | 
     open_ = [w for w in wos if w["state"] in {s.value for s in OPEN_STATES}]
     approvals = [a for a in t.list("approval_requests", [("status", "==", "pending")])]
     mismatches = [i for i in t.list("inventory", [("mismatch_flag", "==", True)])]
-    langs = [l for l in (languages or ["en", "hi", "ta", "kn"]) if l in T] or ["en"]
+    langs = [l for l in (languages or ["en", "hi", "ta", "kn", "te"]) if l in T] or ["en"]
     summaries = {l: _render(l, closed, open_, approvals, mismatches, hours) for l in langs}
     hid = new_id("ho_")
     doc = {"org_id": actor.org_id, "factory_id": factory_id or actor.factory_id, "period_start": since, "period_end": now_iso(),

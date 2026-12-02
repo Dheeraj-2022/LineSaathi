@@ -17,6 +17,10 @@ from app.services.language import detect_language, is_no, is_yes, readback_code
     ("லைன் 3 பிரஸ் நின்னுடுச்சு, பிரஷர் டிராப்", "PR-250"),           # Tamil
     ("periya press ninnuduchu", "PR-250"),                           # Tamil, romanised
     ("dodda press nintide", "PR-250"),                               # Kannada, romanised
+    ("లైన్ 3 ప్రెస్ ఆగిపోయింది, ప్రెషర్ డ్రాప్", "PR-250"),           # Telugu
+    ("pedda press aagipoyindi", "PR-250"),                           # Telugu, romanised
+    ("పెద్ద ప్రెస్ ఆగింది", "PR-250"),                                  # Telugu alias, native script
+    ("చిన్న ప్రెస్ లో ఆయిల్ లీక్", "PR-160"),
     ("The 250 ton press on line three stopped", "PR-250"),           # English
     ("P R two five zero pressure drop", "PR-250"),                   # spelled code
     ("chhota press leak kar raha hai", "PR-160"),
@@ -47,6 +51,7 @@ def test_unknown_machine(tenant):
     ("SK-250", ["SK-250"]), ("S K 250 chahiye", ["SK-250"]), ("es kay two five zero", ["SK-250"]),
     ("एस के दो पांच शून्य", ["SK-250"]), ("H F 10 filter", ["HF-10"]), ("bearing 6205", []), ("BRG 6205", ["BRG-6205"]),
     ("ಎಸ್ ಕೆ ಎರಡು ಐದು ಸೊನ್ನೆ", ["SK-250"]), ("எஸ் கே இரண்டு ஐந்து பூஜ்யம்", ["SK-250"]),
+    ("ఎస్ కె రెండు ఐదు సున్నా", ["SK-250"]), ("S K rendu aidu sunna", ["SK-250"]),
 ])
 def test_part_number_capture(tenant, spoken, expected):
     assert knowledge.extract_part_numbers(tenant, spoken) == expected
@@ -57,20 +62,23 @@ def test_readback_digits():
     assert readback_code("SK-250", "hi") == "S, K, do, paanch, zero"
     assert "ஐந்து" in readback_code("SK-250", "ta")
     assert "ಐದು" in readback_code("SK-250", "kn")
+    assert readback_code("SK-250", "te") == "S, K, రెండు, ఐదు, సున్నా"
 
 
 @pytest.mark.parametrize("text,lang", [("Line 3 ka press band", "hi"), ("press nintide, haudu", "kn"), ("periya press ninnuduchu", "ta"),
-                                       ("the press stopped", "en"), ("प्रेस बंद", "hi"), ("ಪ್ರೆಸ್", "kn"), ("பிரஸ்", "ta")])
+                                       ("the press stopped", "en"), ("प्रेस बंद", "hi"), ("ಪ್ರೆಸ್", "kn"), ("பிரஸ்", "ta"),
+                                       ("ప్రెస్", "te"), ("pedda press aagipoyindi, pressure drop ayyindi", "te"), ("line ౩", "te")])
 def test_language_detection(text, lang):
     assert detect_language(text) == lang
 
 
-@pytest.mark.parametrize("y", ["haan", "haan ji", "हाँ", "yes", "haudu", "ಹೌದು", "aama", "ஆமா", "theek hai karo", "sari"])
+@pytest.mark.parametrize("y", ["haan", "haan ji", "हाँ", "yes", "haudu", "ಹೌದು", "aama", "ஆமா", "theek hai karo", "sari",
+                               "avunu", "అవును", "sare", "సరే"])
 def test_yes(y):
     assert is_yes(y) and not is_no(y)
 
 
-@pytest.mark.parametrize("n", ["nahi", "नहीं", "no", "illa", "ಇಲ್ಲ", "illai", "இல்லை", "mat karo", "cancel"])
+@pytest.mark.parametrize("n", ["nahi", "नहीं", "no", "illa", "ಇಲ್ಲ", "illai", "இல்லை", "mat karo", "cancel", "ledu", "లేదు", "kaadu", "వద్దు"])
 def test_no(n):
     assert is_no(n) and not is_yes(n)
 
@@ -149,6 +157,37 @@ def test_offline_agent_full_hinglish_conversation(store, actor, gate):
     wo = store.get("work_orders", s.work_order_id)
     assert wo["state"] == "CLOSED" and wo["summary"]["parts"] == "SK-250 x1 via PR-311"
     assert len(store.query("transcript_entries", [("session_id", "==", s.id)])) == 12
+
+
+def test_offline_agent_full_telugu_conversation(store, actor, gate):
+    s, tb = _session(store, actor)
+    agent = OfflineAgent(s, tb)
+
+    def say(text):
+        s.log_transcript("technician", text)
+        reply = agent.handle(text)
+        s.log_transcript("agent", reply)
+        return reply
+
+    r1 = say("లైన్ 3 ప్రెస్ ఆగిపోయింది, ప్రెషర్ డ్రాప్, పోయిన నెల లాగే")
+    assert s.language == "te"
+    assert "PR-250" in r1 and "WO-1042" in r1 and "వర్క్ ఆర్డర్" in r1
+    r2 = say("అవును")
+    assert "SK-250" in r2 and "గతసారి" in r2
+    r3 = say("అవును")
+    assert "S, K, రెండు, ఐదు, సున్నా" in r3 and "నిర్ధారించండి" in r3
+    r4 = say("అవును")
+    assert "Anand Kulkarni" in r4 and "ఆమోదం" in r4
+    appr = store.query("approval_requests", [("work_order_id", "==", s.work_order_id)])[0]
+    gate.decide_approval(actor("usr_anand"), appr["id"], decision="approve")
+    note = agent.on_event({"type": "approval.decided", "work_order_id": s.work_order_id, "decision": "approved",
+                           "decided_by": "Anand Kulkarni", "purchase_request_number": "PR-311"})
+    assert "PR-311" in note and "ఆమోదించారు" in note
+    r5 = say("machine nadustondi")
+    assert "నిర్ధారించండి" in r5
+    r6 = say("sare")
+    assert "WO-1042 మూసివేయబడింది" in r6
+    assert store.get("work_orders", s.work_order_id)["state"] == "CLOSED"
 
 
 def test_offline_agent_ambiguous_then_choose(store, actor):

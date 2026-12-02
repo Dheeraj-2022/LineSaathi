@@ -44,6 +44,7 @@ export const LANGS: { code: string; label: string; speech: string }[] = [
   { code: "en", label: "English", speech: "en-IN" },
   { code: "kn", label: "ಕನ್ನಡ Kannada", speech: "kn-IN" },
   { code: "ta", label: "தமிழ் Tamil", speech: "ta-IN" },
+  { code: "te", label: "తెలుగు Telugu", speech: "te-IN" },
 ];
 
 export function speechLang(code: string): string {

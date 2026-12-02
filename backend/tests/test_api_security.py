@@ -143,8 +143,9 @@ def test_csv_import(client, login):
 
 def test_handover_and_dashboard(client, login):
     sup = login("suresh@demo.linesaathi.in")
-    h = client.post("/api/handovers", json={"hours": 12, "languages": ["en", "ta", "hi", "kn"]}, headers=sup).json()
-    assert set(h["summaries"]) == {"en", "ta", "hi", "kn"} and "ஷிஃப்ட்" in h["summaries"]["ta"]
+    h = client.post("/api/handovers", json={"hours": 12, "languages": ["en", "ta", "hi", "kn", "te"]}, headers=sup).json()
+    assert set(h["summaries"]) == {"en", "ta", "hi", "kn", "te"} and "ஷிஃப்ட்" in h["summaries"]["ta"]
+    assert "షిఫ్ట్ హ్యాండోవర్" in h["summaries"]["te"]
     d = client.get("/api/dashboard", headers=sup).json()
     assert "kpis" in d and "pending_approvals" in d
 

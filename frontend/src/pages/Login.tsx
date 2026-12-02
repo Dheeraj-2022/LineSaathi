@@ -23,7 +23,7 @@ function Shell({ children }: { children: ReactNode }) {
         <div className="mt-auto max-w-md">
           <p className="text-3xl font-semibold leading-tight tracking-tight">Let the line wait for the repair, not for the paperwork.</p>
           <ul className="mt-8 space-y-3 text-sm text-slate-300">
-            {["One spoken report in Hindi, Kannada, Tamil or English", "Asset, past fix, spare and stock found while you work",
+            {["One spoken report in Hindi, Kannada, Tamil, Telugu or English", "Asset, past fix, spare and stock found while you work",
               "Spend limits enforced in code — humans approve above them", "Verified restart, complete record, append-only audit"].map((t) => (
               <li key={t} className="flex gap-2.5"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-brand-500" />{t}</li>
             ))}

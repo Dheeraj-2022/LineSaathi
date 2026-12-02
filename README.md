@@ -3,7 +3,7 @@
 **Let the line wait for the repair, not for the paperwork.**
 
 LineSaathi is a voice-driven maintenance assistant for Indian shop floors (PS-02). A technician reports a breakdown in
-Hindi, Kannada, Tamil, English or a mix of them. One spoken report then runs the whole workflow: identify the machine, pull its
+Hindi, Kannada, Tamil, Telugu, English or a mix of them. One spoken report then runs the whole workflow: identify the machine, pull its
 repair history and the OEM manual, propose the cause and spare, check stock, reserve the part or raise a purchase request,
 route it for approval when it is over the limit, execute and verify, confirm the restart, and close the work order with
 a full audit trail and a shift handover.
@@ -98,7 +98,7 @@ The login page has one-click buttons for the main roles.
 5. **Suresh** sees the request on his dashboard but **cannot approve it**, because it is above his limit. **Anand** opens the approval card, which shows the full context, and approves.
 6. Ravi's screen and voice update straight away: *"Approval mil gaya … PR-311 raise ho gaya."*
 7. Ravi says *"Machine chalu ho gayi"* and confirms the read-back. **WO-1042 closes**: Hydraulic seal leak · SK-250 ×1 via PR-311 · downtime · approved by Anand.
-   Check **Audit trail → Verify integrity** and **Shift handover** (English, Hindi, Tamil, Kannada).
+   Check **Audit trail → Verify integrity** and **Shift handover** (English, Hindi, Tamil, Kannada, Telugu).
 
 No microphone? Use **"Type instead / quick phrases"** on the voice screen.
 

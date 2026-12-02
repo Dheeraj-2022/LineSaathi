@@ -17,7 +17,7 @@ human approves.
 | Gemini text agent | `backend/app/agent/gemini.py` (`GeminiTextAgent`) | Same tools through `generate_content` with manual function calling. Used when the browser sends recognised text |
 | Offline agent | `backend/app/agent/offline.py` | Deterministic multilingual dialogue policy over the same tools. Used without a Gemini key and for reproducible scenario tests |
 | Toolbox | `backend/app/agent/tools.py` | 15 tools: read-only (`identify_asset`, `get_maintenance_history`, `search_manuals`, `suggest_diagnosis`, `check_inventory`, …) and proposal (`propose_reservation`, `propose_purchase_request`, `propose_restart_record`, `confirm_pending_action`, …). Every call is logged to `tool_executions` |
-| Knowledge | `backend/app/services/knowledge.py`, `language.py` | Alias-based asset resolution across Devanagari, Kannada, Tamil and romanised text. Spoken part-number capture ("es kay two five zero", "एस के दो पांच शून्य"). BM25 retrieval over manuals and SOPs. Grounded diagnosis ranking (history + troubleshooting map). Stock with last-counted dates |
+| Knowledge | `backend/app/services/knowledge.py`, `language.py` | Alias-based asset resolution across Devanagari, Kannada, Tamil, Telugu and romanised text. Spoken part-number capture ("es kay two five zero", "एस के दो पांच शून्य"). BM25 retrieval over manuals and SOPs. Grounded diagnosis ranking (history + troubleshooting map). Stock with last-counted dates |
 | Write gate | `backend/app/services/gate.py` | All commits (see below) |
 | Audit | `backend/app/services/audit.py` | Hash-chained, append-only events written in the same transaction as the change. Mirrored to Cloud Logging and optionally BigQuery |
 | Event hub | `backend/app/services/events.py` | In-process fan-out to `/ws/events` and voice sessions (approval decided, so the technician hears it) |
@@ -106,7 +106,7 @@ All tenant records carry `org_id`, and `core/context.py: Tenant` filters every r
 | 21 | `audit_events` | **Append-only**, hash-chained (`seq`, `prev_hash`, `hash`) |
 | 22 | `manuals` | OEM manual sections for retrieval |
 | 23 | `sops` | SOP sections (safety flagged) |
-| 24 | `shift_handovers` | Generated summaries in en, hi, ta and kn, plus stats |
+| 24 | `shift_handovers` | Generated summaries in en, hi, ta, kn and te, plus stats |
 | 25 | `integration_configs` | CMMS / ERP / Tally / Chat / BigQuery mode and enabled flag |
 | + | `proposals`, `notifications`, `counters`, `idempotency_keys` | Gate internals |
 

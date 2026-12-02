@@ -28,6 +28,7 @@ const QUICK: Record<string, string[]> = {
   en: ["The big press on line 3 stopped, pressure drop", "Yes", "No", "The machine is running again"],
   kn: ["ಲೈನ್ 3 ಪ್ರೆಸ್ ನಿಂತಿದೆ, ಪ್ರೆಶರ್ ಡ್ರಾಪ್ ಆಗಿದೆ", "ಹೌದು", "ಇಲ್ಲ", "machine chalu aagide"],
   ta: ["லைன் 3 பிரஸ் நின்னுடுச்சு, பிரஷர் டிராப்", "ஆமா", "இல்லை", "machine odudhu"],
+  te: ["లైన్ 3 ప్రెస్ ఆగిపోయింది, ప్రెషర్ డ్రాప్", "అవును", "లేదు", "machine nadustondi"],
 };
 
 export function Voice() {
@@ -328,7 +329,7 @@ export function Voice() {
               </button>
             </div>
             <p className="mt-6 h-5 text-sm font-medium text-white">{statusText[status]}</p>
-            <p className="mt-1 text-xs text-slate-500">Hold the button or the space bar · speak Hindi, Kannada, Tamil or English</p>
+            <p className="mt-1 text-xs text-slate-500">Hold the button or the space bar · speak Hindi, Kannada, Tamil, Telugu or English</p>
             {capture && (
               <p className={cx("mt-2 text-[11px] tabular", captureAdvice(capture) ? "text-amber-300" : "text-slate-500")} title="Measured on this device after browser noise suppression">
                 Last capture: {capture.snr_db != null ? `SNR ${capture.snr_db} dB` : "SNR not measured"} · clipping {capture.clipped_pct}%
