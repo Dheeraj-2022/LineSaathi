@@ -15,14 +15,22 @@
 
 ## Deploy
 
-Review `deploy/cloudrun.sh` first. It creates billable resources. Then run:
+Review `deploy/cloudrun.sh` first. It creates billable resources. The scripts run as-is in **Google Cloud Shell**, which already has `gcloud`, `python3` and `openssl`, and is signed in as you:
 
 ```bash
-PROJECT_ID=your-project ./deploy/cloudrun.sh
-firebase deploy --only firestore:rules,firestore:indexes --project your-project
-# seed demo data once (from a machine with ADC credentials for the project):
-cd backend && STORE_BACKEND=firestore FIRESTORE_PROJECT=your-project python -m app.seed.seed_data
+git clone https://github.com/Dheeraj-2022/LineSaathi.git && cd LineSaathi
+export PROJECT_ID=your-project                 # billing enabled; you need Owner (or Editor + IAM admin)
+bash deploy/cloudrun.sh                        # APIs, Firestore, 31 composite indexes, service account, JWT secret, build + deploy
+bash deploy/seed_firestore.sh                  # first deploy only: demo plant + users (skipped if already seeded)
 ```
+
+- `MIN_INSTANCES=0 bash deploy/cloudrun.sh` avoids paying for an idle instance, at the cost of a cold start on the first request.
+- The Firestore indexes build in the background for a few minutes. Until they are `READY`, list pages can fail with
+  `FAILED_PRECONDITION`. Check them with `gcloud firestore indexes composite list`.
+- The real OEM manuals are not in git, so the container does not have them. To load them into Firestore, upload the
+  `OEM Manuals` folder to Cloud Shell (for example, as a zip) and run `bash deploy/seed_firestore.sh "$HOME/OEM Manuals"`.
+  Without them, the Documents page has only the demo SOPs, and manuals can still be uploaded in the app.
+- Redeploy after a `git pull` with `bash deploy/cloudrun.sh`. Every step is idempotent.
 
 ## Local production-like run (Firestore emulator)
 
