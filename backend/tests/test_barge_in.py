@@ -121,6 +121,7 @@ async def test_barge_in_drops_stale_audio_and_is_measured(rig, store):
     summ = session.metrics_summary()
     assert summ["barge_ins"] == 1 and summ["barge_ins_acknowledged"] == 1 and summ["stale_audio_chunks_dropped"] == 1
     # the interrupted agent line is saved as cut off, and the technician's barge-in words are kept
+    await bridge.writes_done()  # store writes run off the audio path
     texts = [(e["role"], e["text"]) for e in store.query("transcript_entries", [("session_id", "==", session.id)], order_by="at")]
     assert ("agent", "PR-250 ka seal kit, S K do paanch …") in texts
     assert ("technician", "ruko, OEM wala lo") in texts

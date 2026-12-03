@@ -79,6 +79,12 @@ def expand_query(text: str) -> list[str]:
 
 
 # ----------------------------------------------------------------- assets
+def spells_code(term: str, codes: set[str]) -> bool:
+    """'PR 250', 'PR-250 drive', 'Haas VF': the term contains a machine code (compacted)."""
+    ct = compact_code(term)
+    return any(c and c in ct for c in codes)
+
+
 def resolve_asset(tenant: Tenant, spoken: str, line_hint: str | None = None) -> dict:
     """Resolve a spoken machine reference to asset records.
 
@@ -94,6 +100,7 @@ def resolve_asset(tenant: Tenant, spoken: str, line_hint: str | None = None) -> 
     # has several CNC machines it only counts as a type match. (Live voice pack: "Haas" was mis-heard in Kannada and
     # Tamil, "CNC" / "lathe" was all that was left, and a work order was opened on the wrong CNC.)
     type_words_of = {a["id"]: {normalize(w) for w in a.get("type_keywords", []) if w} for a in assets}
+    all_codes = {compact_code(a["code"]) for a in assets}
     scored: list[tuple[int, dict, list[str]]] = []
     for a in assets:
         why: list[str] = []
@@ -115,7 +122,8 @@ def resolve_asset(tenant: Tenant, spoken: str, line_hint: str | None = None) -> 
                 continue  # generic word shared with other machines: scored through type_keywords below
             if re.search(rf"(^|\s){re.escape(na)}(\s|$)", text):
                 score += 40 + len(na)
-                why.append(f"alias '{alias}'")
+                # "PR 250" / "PR-250 drive" spell a machine code: evidence of the same kind as a code (see _code_only)
+                why.append(f"{'code alias' if spells_code(alias, all_codes) else 'alias'} '{alias}'")
                 ca = compact_code(na)
                 named = named or bool(make_words & set(na.split())) or bool(model_c and len(ca) >= 3 and (ca in model_c or model_c in ca))
         if named:
@@ -384,13 +392,20 @@ def inventory_status(tenant: Tenant, part_number: str, required_qty: float = 1) 
 
 
 def custom_vocabulary(tenant: Tenant, max_terms: int = 120) -> list[str]:
-    """Asset aliases, machine codes and part numbers for speech recognition biasing."""
-    # Only words technicians say. The product name used to be first here, and in 5 dB floor noise Gemini Live heard
-    # "Line 2 press drive" as "LineSaathi press drive" (voice-pack bench, 2 Dec 2026), which corrupts line numbers.
+    """Machine names (aliases), part numbers and line names for speech recognition biasing.
+
+    Only words technicians say. The product name used to be first here, and in 5 dB floor noise Gemini Live heard
+    "Line 2 press drive" as "LineSaathi press drive" (voice-pack bench, 2 Dec 2026), which corrupts line numbers.
+    Asset codes are left out: on the 3 Dec Vertex bench the recogniser wrote "CNC-07" for a spoken "Haas mill" and
+    "VFD-25" for "Delta VFD" (6 of 80 runs), filling words it lost with a code from this list, and a work order followed.
+    A machine is named by what people call it; a code a technician does say is still matched (letters and digits),
+    and in Live mode it is read back before a work order is opened on it (tools.Toolbox.identify_asset).
+    """
     terms: list[str] = []
-    for a in tenant.list("assets"):
-        terms.append(a["code"])
-        terms.extend(a.get("aliases", []))
+    assets = tenant.list("assets")
+    codes = {compact_code(a["code"]) for a in assets}
+    for a in assets:
+        terms.extend(al for al in a.get("aliases", []) if not spells_code(al, codes))  # "PR 250 drive" is a code too
     for p in tenant.list("spare_parts"):
         terms.extend([p["part_number"], p["name"]])
     for ln in tenant.list("lines"):

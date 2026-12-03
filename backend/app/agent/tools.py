@@ -21,7 +21,7 @@ from app.core.util import inr, new_id, now_iso
 from app.db.store import DocumentStore
 from app.services import knowledge, safety
 from app.services.gate import WriteGate
-from app.services.language import detect_language, is_no, is_yes, readback_code
+from app.services.language import detect_language, is_no, is_yes, readback_code, restart_report
 from app.services.views import workflow_snapshot
 
 log = logging.getLogger("linesaathi.agent")
@@ -43,7 +43,13 @@ class AgentSession:
     report_words: list[str] = field(default_factory=list)  # the technician's own words since the last work order was opened
     identified_codes: set[str] = field(default_factory=set)  # machines identify_asset singled out from those words
     clarify_mark: str | None = None  # last_user_text when "which machine?" was asked
-    metrics: dict = field(default_factory=lambda: {"utterances": 0, "barge_ins": 0, "barge_in_acks": [], "stale_audio_chunks_dropped": 0})
+    # Live only: a machine code the recogniser wrote with nothing else the technician said pointing at that machine.
+    # It must be read back and confirmed with a yes before a work order is opened on it ({"code", "mark"}).
+    code_confirm: dict | None = None
+    restart_heard: dict | None = None  # the technician's own restart report on this work order ({"kind": ok|failed, "text"})
+    opened_on_text: str = ""  # the words the current work order was opened on ("band hai, start nahi ho rahi" is no restart report)
+    metrics: dict = field(default_factory=lambda: {"utterances": 0, "barge_ins": 0, "barge_in_acks": [], "barge_in_cuts": [],
+                                                   "stale_audio_chunks_dropped": 0})
 
     @property
     def tenant(self) -> Tenant:
@@ -98,6 +104,10 @@ class AgentSession:
     def record_barge_in_ack(self, ms: int, how: str) -> None:
         self.metrics["barge_in_acks"].append({"ms": ms, "how": how})
 
+    def record_barge_in_cut(self, ms: int) -> None:
+        """Press -> agent audio stopped on our side (no more chunks forwarded, browser told to stop its buffer)."""
+        self.metrics["barge_in_cuts"].append(ms)
+
     def record_stale_audio(self) -> None:
         self.metrics["stale_audio_chunks_dropped"] += 1
 
@@ -105,9 +115,16 @@ class AgentSession:
         acks = sorted(a["ms"] for a in self.metrics["barge_in_acks"])
         return {"utterances": self.metrics["utterances"], "barge_ins": self.metrics["barge_ins"], "barge_ins_acknowledged": len(acks),
                 "barge_in_ack_ms_median": acks[len(acks) // 2] if acks else None, "barge_in_ack_ms_max": acks[-1] if acks else None,
+                "barge_in_cut_ms_max": max(self.metrics["barge_in_cuts"]) if self.metrics["barge_in_cuts"] else None,
                 "stale_audio_chunks_dropped": self.metrics["stale_audio_chunks_dropped"]}
 
-    def log_transcript(self, role: str, text: str, language: str | None = None) -> dict | None:
+    @property
+    def words_from_recogniser(self) -> bool:
+        """The technician's words come from Gemini Live's speech recogniser, which can write a machine code nobody said."""
+        return self.mode == "gemini_live"
+
+    def note_transcript(self, role: str, text: str, language: str | None = None) -> dict | None:
+        """Update the conversation state with one transcript line and return the entry to store (not stored yet)."""
         text = (text or "").strip()
         if not text:
             return None
@@ -117,11 +134,22 @@ class AgentSession:
             self.report_words.append(text)
             if lang != "en" or self.language == "en":
                 self.language = lang
+            kind = restart_report(text)
+            opening = self.opened_on_text and (text.startswith(self.opened_on_text) or self.opened_on_text.startswith(text))
+            if kind and self.work_order_id and not opening:
+                self.restart_heard = {"kind": kind, "text": text}
         entry = {"org_id": self.actor.org_id, "session_id": self.id, "work_order_id": self.work_order_id, "role": role,
                  "speaker": self.actor.name if role == "technician" else "LineSaathi", "text": text, "language": lang, "at": now_iso()}
-        eid = new_id("tr_")
-        self.store.create("transcript_entries", eid, entry)
-        return {**entry, "id": eid}
+        return {**entry, "id": new_id("tr_")}
+
+    def save_transcript(self, entry: dict) -> None:
+        self.store.create("transcript_entries", entry["id"], {k: v for k, v in entry.items() if k != "id"})
+
+    def log_transcript(self, role: str, text: str, language: str | None = None) -> dict | None:
+        entry = self.note_transcript(role, text, language)
+        if entry:
+            self.save_transcript(entry)
+        return entry
 
     def snapshot(self) -> dict:
         return workflow_snapshot(self.tenant, self.work_order_id)
@@ -249,6 +277,14 @@ class Toolbox:
         # Resolve against the model's reference AND the technician's own words: on the voice pack Gemini passed only
         # "conveyor" for "conveyor drive on the Delta VFD-V" and a work order was opened on the wrong machine.
         heard = self._technician_words()
+        cc = self.s.code_confirm
+        now_said = (self.s.last_user_text or "").strip()
+        if cc and now_said and now_said != cc["mark"]:
+            # The answer to a code read-back ("ledu, Haas mill") names the machine on its own: the code the recogniser
+            # wrote in the earlier words must not outvote it.
+            latest = knowledge.resolve_asset(self.s.tenant, now_said)
+            if latest["status"] == "identified" and not _code_only(latest["asset"]):
+                heard = spoken_reference = now_said
         text = spoken_reference if not heard or heard in spoken_reference else f"{spoken_reference}\n{heard}"
         r = knowledge.resolve_asset(self.s.tenant, text, line)
         if heard and r["status"] == "identified":
@@ -260,6 +296,8 @@ class Toolbox:
                 r = {"status": "ambiguous", "candidates": [r["asset"], *others],
                      "message": "The technician's own words do not single out this machine. Ask them to confirm which machine "
                                 "(name and line) before opening a work order."}
+            elif self.s.words_from_recogniser and _code_only(own["asset"]) and not self._code_confirmed(own["asset"]["code"]):
+                return self._ask_code_confirmation(own["asset"], spoken_reference)
         self.s.pending_candidates = r["candidates"] if r["status"] == "ambiguous" else []
         if r["status"] == "identified":
             self.s.identified_codes.add(r["asset"]["code"])
@@ -275,6 +313,28 @@ class Toolbox:
                     "candidates": [{"code": c["code"], "name": c["name"], "line": c["line"]} for c in r["candidates"]], **extra}
         return fail(r["message"] + (" Say the safety instruction first." if hold else ""), code="asset_not_found", **extra)
 
+    def _code_confirmed(self, code: str) -> bool:
+        """The technician said a clear yes after the machine read-back for a code that only the recogniser wrote."""
+        cc = self.s.code_confirm
+        now_said = (self.s.last_user_text or "").strip()
+        return bool(cc and cc["code"] == code and now_said != cc["mark"] and is_yes(now_said))
+
+    def _ask_code_confirmation(self, asset: dict, spoken_reference: str) -> dict:
+        # Live voice pack, 3 Dec 2026: 6 of 80 work orders were opened on CNC-07 / VFD-25 although the speaker said "Haas
+        # mill" or "Delta VFD": the recogniser wrote a real asset code in place of words it lost in noise or in an Indic
+        # sentence. A code with nothing else the technician said behind it is therefore read back and confirmed first.
+        self.s.code_confirm = {"code": asset["code"], "mark": (self.s.last_user_text or "").strip()}
+        self.s.pending_candidates = []
+        hold = self._screen(spoken_reference)
+        extra = {"safety": hold} if hold else {}
+        say = f"{readback_code(asset['code'], self.s.language)}, {asset['name']}, {asset['line']}"
+        return {"status": "needs_confirmation", "retryable": True, "code": "confirm_machine_code",
+                "message": ("Say the safety instruction first. " if hold else "") +
+                           f"Only the machine code {asset['code']} points to this machine, and the speech recogniser can write a "
+                           "code nobody said. Read the machine back and ask haan / nahi. Open the work order only after a clear "
+                           "yes; if they say no, ask which machine (name and line).",
+                "readback": say, "candidates": [{"code": asset["code"], "name": asset["name"], "line": asset["line"]}], **extra}
+
     def report_breakdown(self, asset_code: str, symptoms: str, severity: str = "high") -> dict:
         asset = knowledge.get_asset_by_code(self.s.tenant, asset_code)
         if self._technician_words():
@@ -283,7 +343,13 @@ class Toolbox:
             # repeat, the model opened a work order on it although identify_asset had returned DLT-04.
             picked = asset["code"] in {c["code"] for c in self.s.pending_candidates} and \
                 (self.s.last_user_text or "").strip() != (self.s.clarify_mark or "")
-            if asset["code"] not in self.s.identified_codes and not picked:
+            if self._code_confirmed(asset["code"]):
+                pass  # read back after a code-only match, and the technician said yes
+            elif self.s.code_confirm and self.s.code_confirm["code"] == asset["code"] and asset["code"] not in self.s.identified_codes:
+                return fail(f"{asset['code']} came only from the speech recogniser and the technician has not confirmed it. Read the "
+                            "machine back (code, name, line) and wait for a clear yes before opening a work order.",
+                            code="asset_not_confirmed")
+            elif asset["code"] not in self.s.identified_codes and not picked:
                 return fail(f"{asset['code']} was not identified from the technician's words. Call identify_asset with what they "
                             "said, or ask them to confirm the machine, before opening a work order.", code="asset_not_confirmed")
         hold = self._screen(symptoms)
@@ -295,6 +361,10 @@ class Toolbox:
         self.s.last_symptoms = symptoms
         self.s.pending_candidates = []
         self.s.report_words, self.s.identified_codes, self.s.clarify_mark = [], set(), None  # the next report starts fresh
+        self.s.code_confirm = None
+        if not res.get("existing"):
+            self.s.restart_heard = None
+            self.s.opened_on_text = (self.s.last_user_text or "").strip()
         try:
             self.s.store.update("voice_sessions", self.s.id, {"work_order_id": wo["id"]})
         except Exception:
@@ -419,6 +489,27 @@ class Toolbox:
     def propose_restart_record(self, restart_ok: bool, cause_code: str | None = None, action_taken: str | None = None,
                                parts_consumed: list[dict] | None = None, notes: str | None = None) -> dict:
         wo = self._need_wo()
+        # Only the technician can say the machine restarted. Matrix M12-en (3 Dec 2026): right after a reservation the model
+        # proposed "Machine restarted and running", the technician's "yes" to the read-back closed the work order, and
+        # nobody had reported a restart. So the technician's own words must report it, with the same outcome.
+        said = self.s.restart_heard or {}
+        now_said = (self.s.last_user_text or "").strip()
+        if self.s.opened_on_text and now_said.startswith(self.s.opened_on_text):
+            now_said = ""  # still the words the work order was opened on ("band hai, start nahi ho raha")
+        now_kind = restart_report(now_said) if now_said else None
+        if not now_kind and not restart_ok and now_said and is_no(now_said):
+            now_kind = "failed"  # "nahi" to "did it restart?": a failure record keeps the work order open, so a bare no is enough
+        if now_kind:
+            said = {"kind": now_kind, "text": now_said}
+        want = "ok" if restart_ok else "failed"
+        if not said:
+            return fail("The technician has not said whether the machine restarted. Do not assume it: ask them to tell you when "
+                        "they have tried to start it, and propose the restart record only after they say it.",
+                        code="restart_not_reported")
+        if said["kind"] != want:
+            return fail(f"The technician said '{said['text']}', which reports a {'failed' if said['kind'] == 'failed' else 'successful'} "
+                        f"restart, but restart_ok={restart_ok}. Propose the record that matches what they said, or ask them.",
+                        code="restart_mismatch")
         if parts_consumed is None and restart_ok:
             # default: everything reserved/purchased against this WO was used
             snap = self.s.snapshot()
@@ -463,6 +554,7 @@ class Toolbox:
                 return ok(f"{wo['number']} closed. Cause {s.get('cause')}, parts {s.get('parts')}, downtime {wo.get('downtime_minutes')} min.",
                           result="closed", work_order_number=wo["number"], downtime_minutes=wo.get("downtime_minutes"))
             if wo.get("state") == "RESTART_FAILED":
+                self.s.restart_heard = None  # the next attempt needs a new report from the technician
                 return ok("Restart failure recorded; the work order stays open. Ask what they observe next.", result="restart_failed")
             return ok(f"Restart verified but closure is blocked: {r.get('close_error')}", result="verified", close_error=r.get("close_error"))
         return ok("Done.", result=r.get("result"))
@@ -474,6 +566,12 @@ class Toolbox:
             return ok("Nothing was pending.")
         self.s.gate.cancel_proposal(self.s.actor, pid, reason or self.s.last_user_text)
         return ok("Cancelled. Nothing was committed. Ask what they would like to change.")
+
+
+def _code_only(card: dict) -> bool:
+    """resolve_asset matched this machine on its code alone: no name, alias, make or model of it was in the words."""
+    return any(w.startswith("code ") for w in card["matched_on"]) and not any(
+        w.startswith("alias ") or w == "make/model named" for w in card["matched_on"])
 
 
 def gemini_function_declarations():

@@ -103,8 +103,11 @@ async def test_live_bridge_round_trip(store, actor, monkeypatch):
     cfg = client.config
     assert client.model == "gemini-3.8-live"
     assert cfg.realtime_input_config.automatic_activity_detection.disabled is True
-    assert "PR-250" in cfg.input_audio_transcription.custom_vocabulary
-    assert "bada press" in cfg.input_audio_transcription.custom_vocabulary
+    vocab = cfg.input_audio_transcription.custom_vocabulary
+    assert "bada press" in vocab and "dodda press" in vocab
+    # no asset codes, not even spelled as an alias: the recogniser wrote "CNC-07" / "VFD-25" for words it lost
+    # (Vertex bench, 3 Dec 2026)
+    assert not {"PR-250", "PR 250", "PR-250 drive", "CNC-07", "VFD-25"} & set(vocab)
     assert {f.name for f in cfg.tools[0].function_declarations} >= {"identify_asset", "confirm_pending_action"}
     # uplink: activity markers + 16 kHz PCM
     assert "activity_start" in live.sent[0] and live.sent[1]["audio"].mime_type == "audio/pcm;rate=16000" and "activity_end" in live.sent[2]

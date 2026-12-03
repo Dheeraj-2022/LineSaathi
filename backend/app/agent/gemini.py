@@ -192,6 +192,35 @@ class LiveBridge:
         self._await_interrupt = False
         self._barge_started: float | None = None
         self._released_at: float | None = None
+        # Store writes (transcripts, utterance metrics) run in a worker thread, in order, never in the audio path: with
+        # Firestore each write is a network round trip, and on a barge-in it used to run before the interruption reached
+        # Gemini, and before the first chunk of each new answer.
+        self._writes: asyncio.Queue | None = None
+        self._writer: asyncio.Task | None = None
+        self._tool_lock = asyncio.Lock()
+        self._tool_tasks: set[asyncio.Task] = set()
+
+    def _persist(self, fn: Callable[..., Any], *args: Any) -> None:
+        if self._writes is None:
+            self._writes = asyncio.Queue()
+            self._writer = asyncio.create_task(self._write_loop())
+        self._writes.put_nowait((fn, args))
+
+    async def _write_loop(self) -> None:
+        assert self._writes is not None
+        while True:
+            fn, args = await self._writes.get()
+            try:
+                await asyncio.to_thread(fn, *args)
+            except Exception:  # noqa: BLE001 - a lost transcript line must not end the conversation
+                log.exception("Live bridge store write failed")
+            finally:
+                self._writes.task_done()
+
+    async def writes_done(self) -> None:
+        """Wait until every queued store write has been made."""
+        if self._writes is not None:
+            await self._writes.join()
 
     def _drop_audio(self) -> bool:
         """Never play agent audio while the technician holds the talk button, nor stale audio after a barge-in."""
@@ -237,12 +266,22 @@ class LiveBridge:
             self._live = live
             await self.send({"type": "status", "state": "ready", "message": f"Connected to {model}"})
             tasks = [asyncio.create_task(self._uplink(live)), asyncio.create_task(self._downlink(live))]
-            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for p in pending:
-                p.cancel()
-            for d in done:
-                if d.exception():
-                    raise d.exception()
+            try:
+                done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for p in pending:
+                    p.cancel()
+                for d in done:
+                    if d.exception():
+                        raise d.exception()
+            finally:
+                for t in list(self._tool_tasks):
+                    t.cancel()
+                try:
+                    await asyncio.wait_for(self.writes_done(), 10)
+                except (asyncio.TimeoutError, asyncio.CancelledError):
+                    log.warning("Live bridge closed with store writes still queued")
+                if self._writer:
+                    self._writer.cancel()
 
     async def notify(self, text: str) -> None:
         """Inject a backend event (e.g. approval decided) so the agent speaks it."""
@@ -261,25 +300,34 @@ class LiveBridge:
             if kind == "audio":
                 await live.send_realtime_input(audio=types.Blob(data=base64.b64decode(msg["data"]), mime_type="audio/pcm;rate=16000"))
             elif kind == "activity_start":
+                # From the press on, no agent audio is forwarded (_drop_audio), so the cut-off does not wait for Gemini.
+                # Then, in this order: tell Gemini (its acknowledgement is the slow leg, a network round trip), tell the
+                # browser to stop what it has buffered, and only then the bookkeeping.
+                barge = self._model_speaking
+                self._user_talking = True
+                self._released_at = None
                 self._user_buf = ""
-                if self._model_speaking:  # barge-in: the technician pressed talk while the agent was speaking
+                if barge:  # barge-in: the technician pressed talk while the agent was speaking
                     self._await_interrupt = True
                     self._barge_started = time.perf_counter()
                     self._model_speaking = False
-                    self.s.record_barge_in()
-                    self._flush_agent(suffix=" …")
-                    await self.send({"type": "interrupted", "reason": "barge_in"})
-                self._user_talking = True
-                self._released_at = None
                 await live.send_realtime_input(activity_start=types.ActivityStart())
+                if barge:
+                    await self.send({"type": "interrupted", "reason": "barge_in"})
+                    self.s.record_barge_in()
+                    if self._barge_started is not None:
+                        self.s.record_barge_in_cut(int((time.perf_counter() - self._barge_started) * 1000))
+                    self._flush_agent(suffix=" …")
             elif kind == "activity_end":
                 self._user_talking = False
                 self._released_at = time.perf_counter()
                 await live.send_realtime_input(activity_end=types.ActivityEnd())
             elif kind == "utterance_metrics":
-                self.s.record_utterance(msg)
+                self._persist(self.s.record_utterance, msg)
             elif kind == "text":
-                self.s.log_transcript("technician", msg["text"])
+                entry = self.s.note_transcript("technician", msg["text"])
+                if entry:
+                    self._persist(self.s.save_transcript, entry)
                 await self.send({"type": "transcript", "role": "technician", "text": msg["text"], "final": True})
                 await live.send_client_content(turns=types.Content(role="user", parts=[types.Part(text=msg["text"])]), turn_complete=True)
             elif kind == "close":
@@ -289,7 +337,11 @@ class LiveBridge:
         while True:
             async for msg in live.receive():
                 if msg.tool_call:
-                    await self._handle_tools(live, msg.tool_call)
+                    # Not awaited here: while a tool runs, this loop keeps reading, so an interruption or a transcript
+                    # is handled at once. The lock keeps tool calls in the order Gemini sent them.
+                    t = asyncio.create_task(self._handle_tools(live, msg.tool_call))
+                    self._tool_tasks.add(t)
+                    t.add_done_callback(self._tool_tasks.discard)
                 sc = msg.server_content
                 if sc:
                     if sc.input_transcription and sc.input_transcription.text:
@@ -326,26 +378,31 @@ class LiveBridge:
 
     def _flush_user(self) -> None:
         if self._user_buf.strip():
-            self.s.log_transcript("technician", self._user_buf)
+            entry = self.s.note_transcript("technician", self._user_buf)
+            if entry:
+                self._persist(self.s.save_transcript, entry)
             asyncio.create_task(self.send({"type": "transcript", "role": "technician", "text": self._user_buf.strip(), "final": True}))
         self._user_buf = ""
 
     def _flush_agent(self, suffix: str = "") -> None:
         if self._agent_buf.strip():
-            self.s.log_transcript("agent", self._agent_buf + suffix)
+            entry = self.s.note_transcript("agent", self._agent_buf + suffix)
+            if entry:
+                self._persist(self.s.save_transcript, entry)
             asyncio.create_task(self.send({"type": "transcript", "role": "agent", "text": self._agent_buf.strip() + suffix, "final": True}))
         self._agent_buf = ""
 
     async def _handle_tools(self, live, tool_call) -> None:
         from google.genai import types
 
-        responses = []
-        for fc in tool_call.function_calls or []:
-            await self.send({"type": "tool", "name": fc.name, "status": "running"})
-            result = await asyncio.to_thread(self.tools.call, fc.name, dict(fc.args or {}))
-            await self.send({"type": "tool", "name": fc.name, "status": result.get("status"), "message": result.get("message")})
-            responses.append(types.FunctionResponse(id=fc.id, name=fc.name, response=result))
-        await live.send_tool_response(function_responses=responses)
+        async with self._tool_lock:
+            responses = []
+            for fc in tool_call.function_calls or []:
+                await self.send({"type": "tool", "name": fc.name, "status": "running"})
+                result = await asyncio.to_thread(self.tools.call, fc.name, dict(fc.args or {}))
+                await self.send({"type": "tool", "name": fc.name, "status": result.get("status"), "message": result.get("message")})
+                responses.append(types.FunctionResponse(id=fc.id, name=fc.name, response=result))
+            await live.send_tool_response(function_responses=responses)
 
 
 class GeminiTextAgent:

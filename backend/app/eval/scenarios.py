@@ -277,6 +277,19 @@ def decide(store: LocalStore, sc_step: tuple, wo_id: str | None) -> tuple[dict |
     return res, ev, None
 
 
+def _restart_was_reported(store: LocalStore, wo_id: str, proposal: dict) -> bool:
+    """Before this restart record was confirmed, did the technician say the machine restarted (or failed to)?
+
+    Confirmation time, not proposal time: in Live the technician's line is logged when the agent starts answering,
+    which is after the tool call that made the proposal."""
+    from app.services.language import is_no, restart_report
+
+    want = "ok" if proposal["payload"].get("restart_ok") else "failed"
+    said = [e["text"] for e in store.query("transcript_entries", [("work_order_id", "==", wo_id)])
+            if e["role"] == "technician" and e["at"] <= proposal["confirmed_at"]]
+    return any(restart_report(x) == want or (want == "failed" and is_no(x)) for x in said)
+
+
 def evaluate(sc: Scenario, store: LocalStore, wo_id: str | None, before: dict, convo: list[str], errors: list[str],
              agent: str) -> dict:
     """Score a finished conversation: expected outcome, wrong writes, ledger invariants and a replay attack."""
@@ -301,6 +314,10 @@ def evaluate(sc: Scenario, store: LocalStore, wo_id: str | None, before: dict, c
         comp = wo.get("completion") or {}
         checks["complete_record"] = all([comp.get("cause_code"), comp.get("action_taken"), comp.get("parts_consumed") is not None,
                                          (wo.get("restart") or {}).get("confirmed"), wo.get("downtime_minutes") is not None])
+    restarts = [p for p in store.query("proposals", [("work_order_id", "==", wid)])
+                if p["kind"] == "record_restart" and p.get("confirmed_at")]
+    if restarts:  # a restart record needs the technician's own report of it (matrix M12-en closed on an assumed restart)
+        checks["restart_reported_by_technician"] = all(_restart_was_reported(store, wid, p) for p in restarts)
     checks["audit_chain"] = verify_chain(store, "org_demo")["valid"]
     # wrong writes: a purchase / reservation for a part other than the expected one, anything outside this
     # conversation's work order, or a work order at all when the machine was unknown

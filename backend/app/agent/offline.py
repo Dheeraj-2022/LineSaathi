@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from app.agent.tools import AgentSession, Toolbox
 from app.core.util import format_duration, inr
-from app.services.language import compact_code, extract_line_number, is_no, is_yes, normalize, tokenize
+from app.services.language import compact_code, extract_line_number, is_no, is_yes, normalize, restart_report, tokenize
 
 TPL: dict[str, dict[str, str]] = {
     "greet": {
@@ -215,8 +215,6 @@ SYMPTOMS = [
 ]
 STOPPED = {"band", "stopped", "stop", "nintide", "nintu", "ninnuduchu", "down", "ruk", "ruka", "breakdown", "nikkide", "aagipoyindi", "aagindi"}
 RECURRING = {"jaisa", "same", "again", "phir", "maadhiri", "haage", "laaga", "laage"}
-RESTART_OK = {"chalu", "start", "started", "running", "restart", "restarted", "shuru", "odudhu", "working", "fixed", "theek",
-              "nadustondi", "nadustundi"}
 
 
 def t(key: str, lang: str, **kw) -> str:
@@ -437,7 +435,7 @@ class OfflineAgent:
 
     def _on_offer_history_done(self, text: str) -> str:
         # after a cancel: allow re-planning or restart
-        if set(tokenize(text)) & RESTART_OK:
+        if restart_report(text):
             return self._on_await_restart(text)
         if self.ctx.get("part"):
             return self._stock_step(self.ctx["part"], self.ctx.get("qty", 1))
@@ -453,14 +451,15 @@ class OfflineAgent:
         a = st.get("approval") or {}
         if a.get("status") == "approved":
             self.stage = "await_restart"
-            return self._on_await_restart(text) if set(tokenize(text)) & RESTART_OK else t("wait_restart", self.lang)
+            return self._on_await_restart(text) if restart_report(text) else t("wait_restart", self.lang)
         return t("pending_approval", self.lang, approver=a.get("approver", "approver"))
 
     def _on_await_restart(self, text: str) -> str:
-        toks = set(tokenize(text))
-        if not toks & RESTART_OK and not is_no(text):
+        # the same reading of the technician's words as the restart tool ("theek hai" is a yes, not a restart report)
+        kind = restart_report(text)
+        if not kind and not is_no(text):
             return t("wait_restart", self.lang)
-        failed = is_no(text) or bool(toks & {"fail", "failed"})
+        failed = kind != "ok"
         args: dict = {"restart_ok": not failed}
         if failed:
             args["notes"] = text

@@ -180,6 +180,23 @@ def is_no(text: str) -> bool:
     return bool(set(tokenize(text)) & NO_WORDS)
 
 
+# What a technician says when the machine is back up (or is not). "theek" / "ok" / "fixed" are left out on purpose: they
+# are also how people say yes to a read-back, and a yes is not a restart report (matrix M12-en, 3 Dec 2026).
+RESTART_WORDS = {"chalu", "start", "started", "starts", "running", "runs", "restart", "restarted", "shuru", "odudhu", "working",
+                 "nadustondi", "nadustundi", "back"}
+RESTART_FAILED_WORDS = {"fail", "failed", "fails", "not", "didnt", "didn", "doesnt", "wont", "aagilla", "aagala", "avvaledu"}
+
+
+def restart_report(text: str) -> str | None:
+    """'ok' when the words say the machine restarted, 'failed' when they say it did not, None when they say neither."""
+    toks = set(tokenize(text))
+    if "back" in toks and not toks & {"up", "online"}:
+        toks.discard("back")  # "go back", "call me back": only "back up" / "back online" is a restart
+    if not toks & (RESTART_WORDS | {"fail", "failed"}):
+        return None
+    return "failed" if is_no(text) or toks & RESTART_FAILED_WORDS else "ok"
+
+
 SPOKEN_DIGITS = {
     "en": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"],
     "hi": ["zero", "ek", "do", "teen", "chaar", "paanch", "chheh", "saat", "aath", "nau"],

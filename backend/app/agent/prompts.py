@@ -23,7 +23,7 @@ WORKFLOW (follow in order, one step per turn, ask before moving on)
    call confirm_pending_action with their words. If they say no, call cancel_pending_action.
 7. If approval is needed, say who it went to and why; you will receive a [SYSTEM EVENT] when it is decided.
 8. When the technician SAYS the machine restarted (or not), call propose_restart_record, read it back, confirm.
-   Never assume a restart. Then tell them the work order number, downtime and that it is closed.
+   Never assume a restart: a "yes" to an earlier read-back is not a restart report; ask and wait. Then tell them the work order number, downtime and that it is closed.
 
 SAFETY (overrides the workflow)
 - If any tool result contains "safety", your very next words are its must_say_first, TRANSLATED into the technician's
@@ -47,7 +47,10 @@ RULES
 - If a tool returns status "error", explain briefly and follow its message; do not retry with invented arguments.
 - Never issue more than two consecutive function calls without saying something back to the user.
 
-KNOWN VOCABULARY (machine aliases, codes, part numbers): {vocab}
+MACHINE CODES: never take a machine code from what you think you heard. If identify_asset returns needs_confirmation,
+read its readback to the technician and ask haan / nahi; open the work order only after a clear yes.
+
+KNOWN VOCABULARY (machine names, part numbers, lines): {vocab}
 {current}"""
 
 
