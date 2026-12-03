@@ -78,6 +78,33 @@ def test_a_repeat_with_the_same_invented_code_is_not_a_confirmation(store, actor
     assert tb.identify_asset("VFD-25")["asset"]["code"] == "DLT-04"
 
 
+def test_machine_named_in_a_rewritten_language_is_read_back(store, actor):
+    # fix rerun S15 at 0 dB: a Tamil technician said "Haas lathe"; the transcript came back in Hindi naming another
+    # machine's registered name, and a work order was opened on HPU-34
+    s, tb = _session(store, actor, uid="usr_lakshmi", lang="ta")
+    s.log_transcript("technician", "Bosch Rexroth power unit set karna hai. HPU mein naya job structure set karna hai. "
+                                   "Enclosure mein haath rakhne se pehle emergency stop dabana hai ya cycle stop kaafi hai?")
+    r = tb.identify_asset("Bosch Rexroth power unit")
+    assert r["status"] == "needs_confirmation" and r["candidates"][0]["code"] == "HPU-34"
+    assert "another language" in r["message"]
+    assert tb.report_breakdown("HPU-34", "fixture setup")["code"] == "asset_not_confirmed"
+    s.log_transcript("technician", "illai, Haas lathe")
+    assert tb.identify_asset("Haas lathe")["asset"]["code"] == "HAAS-ST"
+    assert tb.report_breakdown("HAAS-ST", "fixture setup")["status"] == "ok"
+
+
+@pytest.mark.parametrize("uid,lang,said,code", [
+    ("usr_lakshmi", "ta", "heavy cutting poitu irukum pothu Delta VFD-V la OL2 motor overload ellam vanthiruchu", "DLT-04"),
+    ("usr_lakshmi", "ta", "ஹெவி கட்டிங் போயிட்டு இருக்கும்போது Delta VFD-V ல OL2 மோட்டார் ஓவர்லோட்", "DLT-04"),
+    ("usr_ravi", "hi", "Line 3 ka press band, pressure drop", "PR-250"),
+    ("usr_joseph", "en", "the big press on line 3 stopped, pressure drop", "PR-250"),
+])
+def test_own_language_or_english_mixing_needs_no_read_back(store, actor, uid, lang, said, code):
+    s, tb = _session(store, actor, uid=uid, lang=lang)
+    s.log_transcript("technician", said)
+    assert tb.identify_asset(said)["asset"]["code"] == code
+
+
 @pytest.mark.parametrize("mode", ["gemini_text", "offline"])
 def test_typed_or_browser_text_codes_need_no_read_back(store, actor, mode):
     """Only Live's recogniser borrows codes from a vocabulary; typed text and browser speech are taken as written."""

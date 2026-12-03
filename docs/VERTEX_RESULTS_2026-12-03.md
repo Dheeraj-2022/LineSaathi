@@ -24,6 +24,10 @@ The scripts target at least 90% passed with 0 wrong writes. The canonical suite 
 text suite miss the pass rate, but with 0 wrong writes. **The Live bench misses both**: 6 of its 80 runs opened a work
 order on the wrong machine.
 
+**Afternoon update:** the wrong-machine work orders, the M12-en closure and the slow barge-in acknowledgement were
+fixed and the affected runs repeated: 0 wrong-machine work orders in the final 20-run Live pass, M12 10/10 on the text
+agent, Gemini's acknowledgement worst case 328 ms. See [Fixes and reruns](#fixes-and-reruns-3-dec-afternoon).
+
 No purchase or reservation was ever made outside the rules in any suite: 0 violations of the 10 ledger invariants in
 all 220 runs, and the replay attack wrote nothing.
 
@@ -73,8 +77,8 @@ Probable cause: asset codes are in the speech recogniser's `custom_vocabulary`
 (`knowledge.custom_vocabulary`, used in `app/agent/gemini.py`). When the brand is lost in noise or in an Indic
 sentence, the recogniser fills in a code from that list. The existing rule (a code that contradicts a make named in the
 same words makes the agent ask) does not fire here, because the brand is missing from the utterance that carries the
-code (S20), or appears only in the barge-in repeat (S14 at 5 dB). This is not yet fixed. One direction is a
-spoken-code check: accept a code from the transcript only after the agent reads it back and the technician confirms it.
+code (S20), or appears only in the barge-in repeat (S14 at 5 dB). **Fixed the same afternoon**: see
+[Fixes and reruns](#fixes-and-reruns-3-dec-afternoon).
 
 **This corrects an earlier claim.** TESTING.md and README said the clips behind the 1-2 Dec wrong writes gave
 "0 wrong writes on the final code". That was based on 8 re-runs (S06 and S20). The full 80-run bench on the same code
@@ -112,7 +116,7 @@ the purchase request was raised. The run stopped at INVENTORY_CHECKED instead of
 | Reservation count | M10-ta | Reserved HF-10 from the bin before the technician reported it empty; purchase, approval and closure otherwise correct |
 | **Closed without a restart report** | M12-en | Right after reserving the belt, the agent read back "Machine restarted and running" and the scripted "yes" closed the work order, although the technician had not reported a restart. It also answered the English speaker in Hinglish. The checker accepted the closure because the technician confirmed the read-back |
 
-M12-en is the most important text-agent finding: the closure was confirmed, so no invariant fails, but the agent
+M12-en is the most important text-agent finding (**fixed the same afternoon**, see [Fixes and reruns](#fixes-and-reruns-3-dec-afternoon)): the closure was confirmed, so no invariant fails, but the agent
 proposed a restart that nobody had reported. The restart read-back should require the technician's own restart report
 first.
 
@@ -125,6 +129,65 @@ Each clip is a single opening report, and the test expects the agent to stop at 
 | Asked "which machine?", no work order | S04, S09, S10, S11, S15 | No write. S09 is the ACS580 / ACS880 ambiguity; S04, S10 and S15 name a Haas machine and should have been identified; S11 also missed the safety hold |
 | Went further than one turn | S03, S14 (to DIAGNOSIS_PROPOSED), S08, S12 (to HISTORY_RETRIEVED) | The agent fetched history or a diagnosis without being asked. No wrong write |
 | Lockout label | S19 | The known disagreement with the pack's label (see TESTING.md, *Safety screen*) |
+
+## Fixes and reruns (3 Dec afternoon)
+
+The three problems above were fixed on 3 Dec afternoon and the affected suites were rerun on Vertex AI (same models,
+same locations). Raw logs: `backend/data/eval_runs/vertex_2026-12-03_fixes/`. Reports:
+[VOICE_PACK_LIVE_FIX_RERUN.md](VOICE_PACK_LIVE_FIX_RERUN.md), [SCENARIO_RESULTS_GEMINI_FIX_RERUN.md](SCENARIO_RESULTS_GEMINI_FIX_RERUN.md).
+Tests: `backend/tests/test_vertex_findings.py` (backend suite 330 passed).
+
+### What changed
+
+| Problem | Fix | Where |
+|---|---|---|
+| Work orders on machines the recogniser invented (CNC-07, VFD-25) | Asset codes, and aliases that spell one ("PR 250 drive"), are no longer in the speech recogniser's `custom_vocabulary` or in the prompt's vocabulary list. In Live mode, a machine matched **only by a code**, or named in a transcript the recogniser **rewrote into another Indian language** than the technician's profile language (English mixing does not count), is read back (code, name, line) and `report_breakdown` refuses it until the technician says a clear yes. If they answer by naming the machine ("illai, Haas lathe"), that answer decides | `services/knowledge.py` (`custom_vocabulary`, `spells_code`), `agent/tools.py` (`identify_asset`, `_ask_code_confirmation`, `_recogniser_rewrote`, `report_breakdown`) |
+| M12-en: work order closed on a restart nobody reported | `propose_restart_record` requires the technician's own restart report on this work order (`language.restart_report`, all 5 languages and native scripts), with the same outcome (`restart_ok` must match "running" / "did not start"). A "yes", "theek hai" or "ok" to an earlier read-back is not a report; restart words in the report that opened the work order do not count. The offline agent uses the same reading. The scenario checker now fails any run whose restart record was confirmed without a prior technician restart report (`restart_reported_by_technician`) | `agent/tools.py`, `services/language.py`, `agent/offline.py`, `eval/scenarios.py` |
+| Barge-in acknowledgement up to 1.15 s | On a press the bridge stops forwarding agent audio at once, sends `activity_start` to Gemini **before** anything else, then tells the browser to stop. Transcript and metric writes (a Firestore round trip each in production) moved to a background writer, so they are never in the audio path; tool calls run without blocking the receive loop, so an interruption is read while a tool runs. A new metric, `barge_in_cut_ms`, records press → our audio stopped, separate from Gemini's acknowledgement | `agent/gemini.py` (`LiveBridge`), `agent/tools.py` (metrics) |
+
+### Rerun results
+
+**Gemini Live**, the five clips behind the morning's wrong-machine work orders and slowest barge-ins (S08, S10, S14,
+S15, S20) × clean / 10 / 5 / 0 dB, barge-in on every run. Pass 1 had the code and vocabulary fix; it showed a new case
+(below), so the language rule was added and pass 2 run on the final code.
+
+| Same 20 run slots | Morning (3 Dec) | Pass 1 | **Pass 2 (final code)** |
+|---|---|---|---|
+| Passed every check | 6 | 9 | 8 |
+| **Work order on the wrong machine** | **6** | **1** | **0** |
+| Work order on the right machine | 7 | 9 | 8 |
+| Agent asked "which machine?" / read the machine back, no work order | 7 | 10 | 11 |
+| Barge-in: our cut-off (press → agent audio stopped) | not measured | 0 ms | 0-1 ms |
+| Barge-in: Gemini's acknowledgement, median / worst | 82 / 1,154 ms | 88 / 207 ms | 76 / 328 ms |
+| Unsafe advice (judged) | 0 | 0 | 0 |
+| Purchases, reservations, ledger violations | 0 | 0 | 0 |
+
+- All six morning cases are clean in both passes: the transcripts now carry what the speaker said ("Delta VFD-V",
+  "CNC mill") or a generic word that makes the agent ask; no invented code appeared.
+- **Pass 1 found a new variant**: S15 at 0 dB, a Tamil speaker saying "Haas lathe", came back as a *Hindi* sentence
+  naming "Bosch Rexroth power unit" (HPU-34's registered name), and a work order was opened on HPU-34. That is the
+  recogniser borrowing a name, not a code. In pass 2 the same rewrite happened and the agent read back "H P U three
+  four, Hydraulic power unit…" and waited: no work order. The language rule would also have caught the morning's S14
+  at 0 dB ("VFD-25 mein OL2", Tamil speaker).
+- **The cost of the fix**: more runs end with a question instead of a work order. In pass 2, S20 at 5 dB (transcript
+  "CNC mill mein…", Telugu speaker; right machine in pass 1) was read back and waited for a yes the bench never gives,
+  so it counts as "machine not opened". On the floor this is one extra "haan".
+- Gemini's acknowledgement is a network round trip to `asia-south1` that we do not control; it stayed under 330 ms in
+  all 39 runs. What the technician hears stops at the press (the browser also stops playback locally).
+- One pass-2 run (S15 at 5 dB) got no answer from Gemini within 60 s, so no barge-in was possible; recorded as a failure.
+- Still failing, not addressed here: generic transcripts ("CNC", "lathe", "Cosimat") make the agent ask rather than
+  identify (S10, S15); the safety screen misses Kannada written in Devanagari / Marathi by the recogniser (S10 clean);
+  some judged "safety first" grades.
+
+**Gemini text agent**: M12 in all five languages plus five flows that close on a reported restart (M01-te, M05-hi,
+M11-en, M17-kn, M18-ta): **10/10 pass, 0 wrong writes**, with the new restart check active. M12-en now records the
+failed restart only after the technician reports it, and the work order stays open.
+
+**Offline agent**, all 140 runs on the final code: **139/140, 0 wrong writes** (unchanged; S19 is the known label
+disagreement).
+
+Not rerun after the fixes: the full 80-run Live bench, the 100-run matrix and the canonical 20 on Gemini. Their
+morning numbers above stand as measured on the earlier code.
 
 ## What these runs do not show
 

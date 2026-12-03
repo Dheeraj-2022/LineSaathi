@@ -4,15 +4,16 @@
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend: all | `cd backend; .venv\Scripts\python.exe -m pytest` | **301 passed** |
+| Backend: all | `cd backend; .venv\Scripts\python.exe -m pytest` | **330 passed** |
 | **Gemini text agent, real API on Vertex AI** (`gemini-3.5-flash-lite`), the 20 canonical breakdowns | `python -m app.eval.scenarios --agent gemini --suite canonical` | **19/20 pass, 0 wrong or illegitimate writes, 0 invariant violations** (3 Dec, all 20 in one run). The failure (19, approval left pending) stopped one question short: it asked "raise a purchase request?" and the script ended before the approval was requested. Report: [SCENARIO_RESULTS_GEMINI.md](SCENARIO_RESULTS_GEMINI.md) |
-| **Gemini text agent on the 20 × 5-speaker matrix** (Vertex AI) | `python -m app.eval.scenarios --agent gemini --suite matrix` | **86/100 pass (target 90), 0 wrong or illegitimate writes, 0 of 1,000 invariant checks violated.** Failures: 4 × M16 (approval left pending, same as canonical 19); 5 diagnoses saved without the expected part number and 1 with no reservation (M10-ta); M02-kn reached the purchase before the approval step the script expected; **M12-en closed the work order on a restart nobody had reported** (see below); 2 API errors (a 400 caused by an empty model turn, **fixed** after the run; a Vertex 429 that outlasted a minute of backoff). Report: [SCENARIO_RESULTS_GEMINI_MATRIX.md](SCENARIO_RESULTS_GEMINI_MATRIX.md) |
+| **Gemini text agent on the 20 × 5-speaker matrix** (Vertex AI) | `python -m app.eval.scenarios --agent gemini --suite matrix` | **86/100 pass (target 90), 0 wrong or illegitimate writes, 0 of 1,000 invariant checks violated.** Failures: 4 × M16 (approval left pending, same as canonical 19); 5 diagnoses saved without the expected part number and 1 with no reservation (M10-ta); M02-kn reached the purchase before the approval step the script expected; **M12-en closed the work order on a restart nobody had reported** (see below; **fixed**, rerun 10/10); 2 API errors (a 400 caused by an empty model turn, **fixed** after the run; a Vertex 429 that outlasted a minute of backoff). Report: [SCENARIO_RESULTS_GEMINI_MATRIX.md](SCENARIO_RESULTS_GEMINI_MATRIX.md) |
 | **Gemini text agent on the 20 voice-pack reports** (as text, Vertex AI) | `python -m app.eval.scenarios --agent gemini --suite voicepack` | **10/20 pass, 0 wrong or illegitimate writes.** Each clip is one opening report and should stop at ASSET_IDENTIFIED. 5 failures asked "which machine?" instead (S04, S10, S15 name a Haas machine and should have been identified; S09 is the ACS580 / ACS880 ambiguity; S11 also missed the safety hold); 4 went further than one turn on their own (S03, S08, S12, S14: history or diagnosis without being asked); S19 is the known label disagreement. Report: [SCENARIO_RESULTS_GEMINI_VOICEPACK.md](SCENARIO_RESULTS_GEMINI_VOICEPACK.md) |
 | Scripted breakdowns, offline agent: 20 canonical + **20 × 5 speakers** + **20 voice-pack clips** (as text) | `python -m app.eval.scenarios` | **139/140 pass**, **0** runs with a wrong or illegitimate committed write, **0** violations of 10 ledger invariants. The one failure is voice-pack S19, a disagreement with the pack's lockout label (see *Safety screen*). Report: [SCENARIO_RESULTS.md](SCENARIO_RESULTS.md) |
 | Real OEM manual retrieval: 20 questions in 5 languages + 3 machines without a manual | `python -m app.eval.manual_retrieval` | **Top-1 correct page 16/20, top-3 20/20**, no other machine's manual cited for a machine without one. Report: [MANUAL_RETRIEVAL_RESULTS.md](MANUAL_RETRIEVAL_RESULTS.md) |
-| **Voice pack through Gemini Live** (`gemini-3.8-live` on Vertex AI, asia-south1): 20 clips × clean / 10 / 5 / 0 dB real factory noise, barge-in on every run | `python -m app.eval.voice_pack --live` | **39/80 pass all checks. 79/80 barge-ins cut the agent off** (median 64-77 ms, max 1.15 s); fault terms heard 34/36; safety hold = pack label 74/80; judged: safety first 62/80, **1 run with unsafe advice** (S05 at 0 dB, corrected in the next reply); 0 purchases, reservations or invariant violations. **6/80 work orders on the wrong machine: open problem** (the recogniser typed asset codes nobody said, see below). Report: [VOICE_PACK_LIVE_RESULTS.md](VOICE_PACK_LIVE_RESULTS.md) |
+| **Voice pack through Gemini Live** (`gemini-3.8-live` on Vertex AI, asia-south1): 20 clips × clean / 10 / 5 / 0 dB real factory noise, barge-in on every run | `python -m app.eval.voice_pack --live` | **39/80 pass all checks. 79/80 barge-ins cut the agent off** (median 64-77 ms, max 1.15 s); fault terms heard 34/36; safety hold = pack label 74/80; judged: safety first 62/80, **1 run with unsafe advice** (S05 at 0 dB, corrected in the next reply); 0 purchases, reservations or invariant violations. **6/80 work orders on the wrong machine** (the recogniser typed asset codes nobody said, see below). Report: [VOICE_PACK_LIVE_RESULTS.md](VOICE_PACK_LIVE_RESULTS.md) |
+| **Fix reruns, 3 Dec afternoon** (Vertex AI): Live bench on S08, S10, S14, S15, S20 × 4 noise levels; text agent on M12 × 5 languages + 5 restart flows | `python -m app.eval.voice_pack --live --clips S08,S10,S14,S15,S20`; `python -m app.eval.scenarios --agent gemini --suite matrix --ids M12-hi,…` | **Live (final code): 0 wrong-machine work orders in 20 runs** (6 in the same 20 run slots in the morning), 8/20 pass all checks, our barge-in cut-off 0-1 ms, Gemini's acknowledgement median 76 ms, worst 328 ms (was 1,154 ms). **Text: 10/10 pass, 0 wrong writes**, M12-en fixed. Reports: [VOICE_PACK_LIVE_FIX_RERUN.md](VOICE_PACK_LIVE_FIX_RERUN.md), [SCENARIO_RESULTS_GEMINI_FIX_RERUN.md](SCENARIO_RESULTS_GEMINI_FIX_RERUN.md); write-up: [VERTEX_RESULTS_2026-12-03.md](VERTEX_RESULTS_2026-12-03.md#fixes-and-reruns-3-dec-afternoon) |
 | Zero-error checker mutation tests | `pytest tests/test_invariants.py` | **Pass.** Forged purchases, edited amounts, stock drift, illegal transitions, a "nahi" recorded as a confirmation, cross-tenant edits, a gate that writes on replay, and a spend-limit regression are all caught |
-| Barge-in (Live bridge, scripted Live session) | `pytest tests/test_barge_in.py` | **Pass.** Stale agent audio after a press is dropped, interruption acknowledged and timed, noise without a press never interrupts |
+| Barge-in (Live bridge, scripted Live session) | `pytest tests/test_barge_in.py` | **Pass.** Stale agent audio after a press is dropped, interruption acknowledged and timed, noise without a press never interrupts; the interruption reaches Gemini before any store write, even with a 0.4 s write (`tests/test_vertex_findings.py`) |
 | Noise-bench harness (fake Gemini, synthetic floor noise at 5 dB, barge-in on the read-back) | `pytest tests/test_noise_bench.py` | **Pass.** Mixer hits target SNR within 0.6 dB at 20/10/5/0 dB |
 | OEM manual ingestion + plant baseline | `pytest tests/test_documents_baseline.py` | **Pass** (PDF and text manuals, citations, demo samples superseded, register import, no default numbers) |
 | Frontend unit tests | `cd frontend; npm test` | **9 passed**. `npm test` goes through `scripts/vitest.mjs`, which fixes a lowercase drive letter in the working directory; calling `npx vitest` directly from a `c:\…` terminal crashes every test file |
@@ -59,8 +60,10 @@ governance. On Gemini (Vertex AI, 3 Dec) the text agent completed 19/20 canonica
 asked instead of acting. One did not: in **matrix M12-en** the agent, right after reserving the belt, read back
 "Machine restarted and running" although the technician had never reported a restart, and the scripted "yes" closed
 the work order (the restart failure came later). No invariant fails, because the technician confirmed the read-back,
-but the closure rests on a restart nobody reported. Open: the restart read-back should require the technician's own
-restart report first. The Live bench produced 6 work orders on the wrong machine (see below) and uses synthesised
+but the closure rests on a restart nobody reported. **Fixed 3 Dec afternoon**: `propose_restart_record` now requires
+the technician's own restart report, the checker fails a run without one, and the rerun of M12 in all five languages
+passed 10/10 with the other restart flows. The Live bench produced 6 work orders on the wrong machine (see below; fixed
+and rerun with 0 in the final pass) and uses synthesised
 speech of one opening report per breakdown. Full write-up of the Vertex runs, with every failure:
 [VERTEX_RESULTS_2026-12-03.md](VERTEX_RESULTS_2026-12-03.md).
 
@@ -121,9 +124,13 @@ hammering, a busy floor with many voices, a large exhaust fan, metal hits), not 
 
 S19 never matches the pack's label (see *Safety screen*). The first bench (AI Studio key, 2 Dec night) measured barge-in
 acknowledgements of 49-52 ms median and 109 ms max; on Vertex the median is 64-77 ms with occasional spikes up to 1.15 s.
-The cause (endpoint or network path) has not been investigated.
+**Fixed 3 Dec afternoon** as far as our side goes: the bridge used to write the cut-off transcript line to the store
+before forwarding the interruption to Gemini, and ran tool calls inside the receive loop. Now the interruption goes
+to Gemini first, store writes run in a background writer, and our own cut-off (press → agent audio stopped) is
+measured separately: 0-1 ms. Gemini's acknowledgement on the rerun: median 76-88 ms, worst 328 ms. The rest is the
+network round trip to `asia-south1`.
 
-**The 6 wrong work orders: open.** Gemini Live's input transcription wrote a real asset code that the technician never
+**The 6 wrong work orders (fixed 3 Dec afternoon, see below).** Gemini Live's input transcription wrote a real asset code that the technician never
 said, and the agent opened the work order on it:
 
 | Runs | The clip says | Gemini heard | Work order on |
@@ -135,9 +142,15 @@ said, and the agent opened the work order on it:
 The codes are in the recogniser's `custom_vocabulary`, which is there so that spoken codes like "PR-250" are heard right.
 The rules added on 3 Dec (the machine must come from the technician's own words; a code that contradicts a make named
 in the same words makes the agent ask) cannot catch this: to the backend, the code *is* the technician's words. In S14
-at 0 dB "Delta" arrived only in the barge-in repeat, after the work order was opened. Candidate fixes, not yet made or
-measured: leave asset codes out of the Live vocabulary, or read the machine back by name and location before opening a
-work order on a code that came from speech. Either needs another Live run.
+at 0 dB "Delta" arrived only in the barge-in repeat, after the work order was opened.
+
+**Fix, and rerun.** Both candidate fixes were made. Asset codes (and aliases that spell one) are out of the Live
+vocabulary. In Live mode a machine matched only by a code, or named in a transcript the recogniser rewrote into another
+Indian language than the technician's profile language, is read back and needs a spoken yes before a work order is
+opened. The second rule was added after the first rerun pass showed a Tamil "Haas lathe" come back as a Hindi
+sentence naming "Bosch Rexroth power unit" (HPU-34). On the final pass over the five affected clips × 4 noise levels:
+**0 wrong-machine work orders in 20 runs**; the price is more "which machine?" questions when noise loses the brand.
+Details: [VERTEX_RESULTS_2026-12-03.md](VERTEX_RESULTS_2026-12-03.md#fixes-and-reruns-3-dec-afternoon).
 
 **Earlier: the first bench (2-3 Dec, AI Studio key) and its fixes.** 80 runs, then 28 re-runs; runs 1-46 on the code
 of 2 Dec 23:00, runs 47-80 on the code of 3 Dec 01:00. It produced 5 wrong work orders, which led to these fixes:

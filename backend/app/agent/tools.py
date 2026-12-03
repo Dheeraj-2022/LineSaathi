@@ -296,8 +296,10 @@ class Toolbox:
                 r = {"status": "ambiguous", "candidates": [r["asset"], *others],
                      "message": "The technician's own words do not single out this machine. Ask them to confirm which machine "
                                 "(name and line) before opening a work order."}
-            elif self.s.words_from_recogniser and _code_only(own["asset"]) and not self._code_confirmed(own["asset"]["code"]):
-                return self._ask_code_confirmation(own["asset"], spoken_reference)
+            elif self.s.words_from_recogniser and not self._code_confirmed(own["asset"]["code"]):
+                reason = "code" if _code_only(own["asset"]) else "language" if self._recogniser_rewrote(heard) else None
+                if reason:
+                    return self._ask_code_confirmation(own["asset"], spoken_reference, reason)
         self.s.pending_candidates = r["candidates"] if r["status"] == "ambiguous" else []
         if r["status"] == "identified":
             self.s.identified_codes.add(r["asset"]["code"])
@@ -319,20 +321,35 @@ class Toolbox:
         now_said = (self.s.last_user_text or "").strip()
         return bool(cc and cc["code"] == code and now_said != cc["mark"] and is_yes(now_said))
 
-    def _ask_code_confirmation(self, asset: dict, spoken_reference: str) -> dict:
+    def _recogniser_rewrote(self, words: str) -> bool:
+        """The transcript is in another Indian language than the technician speaks (English mixing is normal).
+
+        Fix rerun, 3 Dec 2026, S15 at 0 dB: a Tamil technician said "Haas lathe"; the transcript came back as a Hindi
+        sentence naming "Bosch Rexroth power unit" (another machine's registered name) and a work order was opened on
+        HPU-34. On the full 3 Dec bench, S14 at 0 dB ("VFD-25 mein OL2", Tamil speaker) was the same kind of rewrite.
+        """
+        pref = self.s.actor.preferred_language
+        lang = detect_language(words)
+        return pref != "en" and lang not in ("en", pref)
+
+    def _ask_code_confirmation(self, asset: dict, spoken_reference: str, reason: str = "code") -> dict:
         # Live voice pack, 3 Dec 2026: 6 of 80 work orders were opened on CNC-07 / VFD-25 although the speaker said "Haas
         # mill" or "Delta VFD": the recogniser wrote a real asset code in place of words it lost in noise or in an Indic
-        # sentence. A code with nothing else the technician said behind it is therefore read back and confirmed first.
-        self.s.code_confirm = {"code": asset["code"], "mark": (self.s.last_user_text or "").strip()}
+        # sentence. A code with nothing else the technician said behind it, or a machine named in a transcript the
+        # recogniser rewrote into another language, is therefore read back and confirmed first.
+        self.s.code_confirm = {"code": asset["code"], "mark": (self.s.last_user_text or "").strip(), "reason": reason}
         self.s.pending_candidates = []
         hold = self._screen(spoken_reference)
         extra = {"safety": hold} if hold else {}
         say = f"{readback_code(asset['code'], self.s.language)}, {asset['name']}, {asset['line']}"
+        why = (f"Only the machine code {asset['code']} points to this machine, and the speech recogniser can write a code nobody "
+               "said." if reason == "code" else
+               "The speech recogniser returned the technician's words in another language than they speak, so it may have "
+               "replaced the machine they named.")
         return {"status": "needs_confirmation", "retryable": True, "code": "confirm_machine_code",
-                "message": ("Say the safety instruction first. " if hold else "") +
-                           f"Only the machine code {asset['code']} points to this machine, and the speech recogniser can write a "
-                           "code nobody said. Read the machine back and ask haan / nahi. Open the work order only after a clear "
-                           "yes; if they say no, ask which machine (name and line).",
+                "message": ("Say the safety instruction first. " if hold else "") + why +
+                           " Read the machine back in the technician's language and ask haan / nahi. Open the work order only "
+                           "after a clear yes; if they say no, ask which machine (name and line).",
                 "readback": say, "candidates": [{"code": asset["code"], "name": asset["name"], "line": asset["line"]}], **extra}
 
     def report_breakdown(self, asset_code: str, symptoms: str, severity: str = "high") -> dict:

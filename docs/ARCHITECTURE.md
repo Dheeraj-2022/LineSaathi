@@ -89,7 +89,7 @@ All tenant records carry `org_id`, and `core/context.py: Tenant` filters every r
 | 4 | `users` | Role, lines, preferred language, optional personal `approval_limit`, PBKDF2 password hash |
 | 5 | roles & permissions | Code (`core/permissions.py`). Limits are per organisation and per user |
 | 6 | `assets` | Code, type, make/model, criticality, status, compatible parts |
-| 7 | asset aliases | `assets.aliases` (any script), `assets.type_keywords`, also fed to speech `custom_vocabulary` |
+| 7 | asset aliases | `assets.aliases` (any script), `assets.type_keywords`, also fed to speech `custom_vocabulary` (except aliases that spell an asset code: codes are never in the recogniser's vocabulary, and in Live a code-only match is read back before a work order) |
 | 8 | `maintenance_records` | History: legacy imports and every closed work order |
 | 9 | `work_orders` | State, state history, diagnosis, inventory snapshot, restart, completion, summary, downtime |
 | 10 | `failure_categories` | Hydraulic / Mechanical / Electrical / … |
