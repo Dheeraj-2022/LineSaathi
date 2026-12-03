@@ -58,7 +58,7 @@ export function BaselinePanel() {
       {!b.data ? <Loading /> : (
         <>
           {b.data.warnings.length > 0 && (
-            <div className="space-y-1 border-b border-slate-100 bg-amber-50 px-5 py-3 text-xs text-amber-900">
+            <div className="space-y-1 border-b border-warn-200/70 bg-warn-50 px-4 py-3 text-xs leading-5 text-warn-900 sm:px-6">
               {b.data.warnings.map((w) => <p key={w} className="flex gap-1.5"><AlertTriangle className="mt-0.5 size-3 shrink-0" />{w}</p>)}
             </div>
           )}
@@ -71,7 +71,7 @@ export function BaselinePanel() {
               </tr>
             ))}
           </Table>
-          <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+          <div className="border-t border-slate-100 px-4 py-3 text-xs leading-5 text-slate-500 sm:px-6">
             {b.data.source.imports.length === 0
               ? <>Register columns: date, machine, reported_at, restarted_at (required) + part_secured_at, approval_requested_at, approved_at, approval_channel, fixed_by, cause, action, parts, recorded_in_cmms. Template: docs/templates/breakdown_register_template.csv</>
               : b.data.source.imports.map((i) => (
@@ -93,7 +93,7 @@ export function VoiceQualityPanel() {
   const ms = (x: number | null) => (x == null ? "—" : `${x} ms`);
   return (
     <Card title="Voice on the shop floor (30 days)" subtitle="Measured on the tablet for every push-to-talk utterance, and by the Live bridge for every barge-in" padded={false}>
-      <div className="grid grid-cols-2 gap-4 p-5">
+      <div className="grid grid-cols-2 gap-3 p-4 sm:gap-4 sm:p-6">
         <Stat label="Utterances measured" value={q.utterances} hint={`${q.sessions} sessions`} />
         <Stat label="Median SNR" value={q.snr_db.median != null ? `${q.snr_db.median} dB` : "—"} hint={q.snr_db.p10 != null ? `noisiest 10%: ≤ ${q.snr_db.p10} dB` : "after browser noise suppression"} />
         <Stat label="Barge-ins" value={q.barge_in.count} hint={`stop ${ms(q.barge_in.playback_stop_ms_median)} · Gemini ack ${ms(q.barge_in.ack_ms_median)}`} />
@@ -109,7 +109,7 @@ export function VoiceQualityPanel() {
           </tr>
         ))}
       </Table>
-      <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+      <p className="border-t border-slate-100 px-4 py-3 text-xs leading-5 text-slate-500 sm:px-6">
         Stop rule (submission): mis-capture above {q.stop_rule.threshold_pct}% in floor noise → <b>{q.stop_rule.status}</b>. Rejected read-backs are a proxy for mis-capture;
         the scripted floor test (docs/TESTING.md) measures it exactly. {q.barge_in.note}
       </p>
