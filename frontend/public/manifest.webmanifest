@@ -1,12 +1,12 @@
 {
   "name": "LineSaathi",
   "short_name": "LineSaathi",
-  "description": "Voice maintenance assistant: let the line wait for the repair, not for the paperwork.",
+  "description": "Voice maintenance agent: let the line wait for the repair, not for the paperwork.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b1120",
-  "theme_color": "#0f172a",
+  "background_color": "#0a1328",
+  "theme_color": "#101b35",
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]

@@ -1,6 +1,6 @@
 // LineSaathi service worker: caches the app shell so the PWA opens on flaky shop-floor Wi-Fi.
 // API calls and WebSockets always go to the network (workflow state must never be stale).
-const CACHE = "linesaathi-shell-v1";
+const CACHE = "linesaathi-shell-v2";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", "/pcm-worklet.js"];
 
 self.addEventListener("install", (e) => {

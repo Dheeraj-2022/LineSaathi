@@ -30,10 +30,15 @@ DEFAULT_ROLE_LIMITS = {
 # Escalation order used when routing approvals.
 APPROVAL_CHAIN = [Role.SUPERVISOR.value, Role.MAINTENANCE_HEAD.value, Role.PLANT_ADMIN.value]
 
+ALL_ROLES = frozenset(Role)
+
 P = {
-    "voice.use": {Role.TECHNICIAN, Role.SUPERVISOR},
-    "workorder.create": {Role.TECHNICIAN, Role.SUPERVISOR},
-    "workorder.execute": {Role.TECHNICIAN, Role.SUPERVISOR},
+    # Every role may report a breakdown by voice. The voice agent opens and works the work order,
+    # so voice users also hold workorder.create/execute; spending still follows each user's approval
+    # limit and nobody can approve their own request.
+    "voice.use": ALL_ROLES,
+    "workorder.create": ALL_ROLES,
+    "workorder.execute": ALL_ROLES,
     "workorder.read": {Role.TECHNICIAN, Role.SUPERVISOR, Role.MAINTENANCE_HEAD, Role.PLANT_ADMIN},
     "workorder.read_all": {Role.MAINTENANCE_HEAD, Role.PLANT_ADMIN},
     "workorder.cancel": {Role.SUPERVISOR, Role.MAINTENANCE_HEAD},

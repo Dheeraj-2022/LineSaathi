@@ -1,38 +1,55 @@
-import { ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
+import { ArrowRight, Ear, Gavel, ScanSearch, ShieldCheck, Workflow } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Button, ErrorBox, Field, inputCls } from "../components/ui";
+import { Logo, LogoMark } from "../components/brand";
+import { Avatar, Button, ErrorBox, Field, inputCls } from "../components/ui";
 import { ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 const DEMO = [
-  { email: "ravi@demo.linesaathi.in", who: "Ravi Kumar", role: "Technician · Line 3" },
-  { email: "suresh@demo.linesaathi.in", who: "Suresh Patil", role: "Supervisor · ₹10,000 limit" },
-  { email: "anand@demo.linesaathi.in", who: "Anand Kulkarni", role: "Maintenance Head · ₹1,00,000" },
-  { email: "admin@demo.linesaathi.in", who: "Priya Sharma", role: "Plant Administrator" },
+  { email: "ravi@demo.linesaathi.in", who: "Ravi Kumar", role: "Technician · Line 3", note: "Report a breakdown by voice" },
+  { email: "suresh@demo.linesaathi.in", who: "Suresh Patil", role: "Supervisor · ₹10,000 limit", note: "Approve within limit" },
+  { email: "anand@demo.linesaathi.in", who: "Anand Kulkarni", role: "Maintenance Head · ₹1,00,000", note: "Larger approvals, analytics" },
+  { email: "admin@demo.linesaathi.in", who: "Priya Sharma", role: "Plant Administrator", note: "Users, machines, documents" },
+];
+
+const PILLARS = [
+  { icon: <Ear />, title: "Hear", text: "One spoken report in Hindi, Kannada, Tamil, Telugu or English, mixed freely" },
+  { icon: <ScanSearch />, title: "Know", text: "The machine, its past fix, the manual and the spare, found while you work" },
+  { icon: <Workflow />, title: "Act", text: "Work order, reservation or purchase request, with the downtime clock running" },
+  { icon: <Gavel />, title: "Govern", text: "Spend limits in code, approvals with context, an append-only audit trail" },
 ];
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-full lg:grid-cols-2">
-      <div className="relative hidden overflow-hidden bg-ink-950 p-12 text-white lg:flex lg:flex-col">
-        <div className="flex items-center gap-3">
-          <img src="/icon.svg" className="size-10" alt="" />
-          <span className="text-lg font-semibold">LineSaathi</span>
-        </div>
-        <div className="mt-auto max-w-md">
-          <p className="text-3xl font-semibold leading-tight tracking-tight">Let the line wait for the repair, not for the paperwork.</p>
-          <ul className="mt-8 space-y-3 text-sm text-slate-300">
-            {["One spoken report in Hindi, Kannada, Tamil, Telugu or English", "Asset, past fix, spare and stock found while you work",
-              "Spend limits enforced in code — humans approve above them", "Verified restart, complete record, append-only audit"].map((t) => (
-              <li key={t} className="flex gap-2.5"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-brand-500" />{t}</li>
+    <div className="grid min-h-full lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      <div className="relative hidden overflow-hidden bg-navy-800 p-12 text-white lg:flex lg:flex-col xl:p-16">
+        <div className="pointer-events-none absolute inset-0 bg-grid-dark" aria-hidden />
+        <div className="pointer-events-none absolute -right-32 -top-20 size-[28rem] rounded-full bg-brand-500/20 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -bottom-40 left-10 size-[26rem] rounded-full bg-ai-500/15 blur-3xl" aria-hidden />
+        <div className="relative"><Logo /></div>
+        <div className="relative mt-auto max-w-lg">
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-300">Voice-driven maintenance for the shop floor</p>
+          <p className="mt-3 text-[34px] font-semibold leading-[1.15] tracking-tight">Let the line wait for the repair, not for the paperwork.</p>
+          <div className="mt-10 grid grid-cols-2 gap-3">
+            {PILLARS.map((p) => (
+              <div key={p.title} className="rounded-xl bg-white/[0.04] p-4 ring-1 ring-inset ring-white/[0.08]">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-brand-500/15 text-brand-300 [&>svg]:size-4">{p.icon}</span>
+                <p className="mt-3 text-sm font-semibold">{p.title}</p>
+                <p className="mt-1 text-[13px] leading-5 text-slate-400">{p.text}</p>
+              </div>
             ))}
-          </ul>
-          <p className="mt-10 flex items-center gap-2 text-xs text-slate-500"><ShieldCheck className="size-3.5" /> Gemini proposes · the write gate commits · humans approve</p>
+          </div>
+          <p className="mt-10 flex items-center gap-2 text-xs text-slate-400"><ShieldCheck className="size-4 text-ok-400" /> The agent proposes · the write gate commits · humans approve above limits</p>
         </div>
-        <div className="pointer-events-none absolute -right-24 top-24 size-96 rounded-full bg-brand-500/10 blur-3xl" />
       </div>
-      <div className="flex items-center justify-center p-6 sm:p-12">{children}</div>
+      <div className="flex flex-col items-center justify-center px-5 py-10 sm:p-12">
+        <div className="mb-8 flex items-center gap-3 self-start sm:self-center lg:hidden">
+          <LogoMark className="size-10" />
+          <div><p className="text-lg font-semibold text-slate-900">LineSaathi</p><p className="text-xs text-slate-500">Let the line wait for the repair, not for the paperwork.</p></div>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }
@@ -44,11 +61,11 @@ export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const submit = async (e: FormEvent, em = email, pw = password) => {
-    e.preventDefault();
-    setBusy(true);
+  const submit = async (e: FormEvent | null, em = email, pw = password) => {
+    e?.preventDefault();
+    setBusy(em);
     setErr(null);
     try {
       const u = await login(em, pw);
@@ -56,30 +73,41 @@ export function Login() {
     } catch (e2) {
       setErr(e2 instanceof ApiError ? e2.message : String(e2));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   return (
     <Shell>
-      <div className="w-full max-w-sm">
+      <div className="w-full max-w-sm animate-fade-up">
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Sign in</h1>
         <p className="mt-1 text-sm text-slate-500">Use your plant account.</p>
-        <form onSubmit={submit} className="mt-8 space-y-4">
-          <Field label="Email"><input className={inputCls} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
-          <Field label="Password"><input className={inputCls} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+        <form onSubmit={(e) => void submit(e)} className="mt-8 space-y-4">
+          <Field label="Email"><input className={inputCls + " h-11!"} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
+          <Field label="Password"><input className={inputCls + " h-11!"} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
           {err && <ErrorBox message={err} />}
-          <Button variant="primary" className="w-full" size="lg" loading={busy} type="submit">Sign in <ArrowRight className="size-4" /></Button>
+          <Button variant="primary" className="w-full" size="lg" loading={busy === email && !!email} disabled={!!busy} type="submit">Sign in <ArrowRight className="size-4" /></Button>
         </form>
         <p className="mt-4 text-center text-sm text-slate-500">New plant? <Link to="/register" className="font-medium text-brand-700 hover:underline">Register your organisation</Link></p>
-        <div className="mt-10 rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Demo accounts · password LineSaathi@2026</p>
-          <div className="mt-3 space-y-1.5">
+
+        <div className="mt-10">
+          <div className="mb-3 flex items-center gap-3">
+            <span className="h-px flex-1 bg-slate-200" />
+            <p className="text-xs font-medium text-slate-500">Demo accounts · password LineSaathi@2026</p>
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+          <div className="grid gap-2">
             {DEMO.map((d) => (
-              <button key={d.email} disabled={busy} onClick={(e) => { setEmail(d.email); setPassword("LineSaathi@2026"); void submit(e as unknown as FormEvent, d.email, "LineSaathi@2026"); }}
-                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">
-                <span><span className="font-medium text-slate-800">{d.who}</span><span className="block text-xs text-slate-500">{d.role}</span></span>
-                <ArrowRight className="size-4 text-slate-400" />
+              <button key={d.email} type="button" disabled={!!busy}
+                onClick={() => { setEmail(d.email); setPassword("LineSaathi@2026"); void submit(null, d.email, "LineSaathi@2026"); }}
+                className="group flex w-full items-center gap-3 rounded-xl bg-white px-3 py-2.5 text-left shadow-card ring-1 ring-inset ring-slate-200/80 transition hover:ring-slate-300 hover:shadow-raised disabled:opacity-60">
+                <Avatar name={d.who} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium text-slate-900">{d.who}</span>
+                  <span className="block truncate text-xs text-slate-500">{d.role} · {d.note}</span>
+                </span>
+                {busy === d.email ? <span className="size-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" aria-label="Signing in" />
+                  : <ArrowRight className="size-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-slate-600" />}
               </button>
             ))}
           </div>
@@ -110,15 +138,15 @@ export function Register() {
   };
   return (
     <Shell>
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4">
-        <div>
+      <form onSubmit={submit} className="w-full max-w-sm space-y-4 animate-fade-up">
+        <div className="mb-6">
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Register your plant</h1>
-          <p className="mt-1 text-sm text-slate-500">You become the plant administrator.</p>
+          <p className="mt-1 text-sm text-slate-500">You become the plant administrator. Setup takes three short steps.</p>
         </div>
         <Field label="Organisation name"><input className={inputCls} value={f.org_name} onChange={(e) => setF({ ...f, org_name: e.target.value })} required minLength={3} /></Field>
         <Field label="Your name"><input className={inputCls} value={f.admin_name} onChange={(e) => setF({ ...f, admin_name: e.target.value })} required minLength={2} /></Field>
-        <Field label="Work email"><input className={inputCls} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
-        <Field label="Password" hint="At least 8 characters"><input className={inputCls} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required minLength={8} /></Field>
+        <Field label="Work email"><input className={inputCls} type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
+        <Field label="Password" hint="At least 8 characters"><input className={inputCls} type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required minLength={8} /></Field>
         {err && <ErrorBox message={err} />}
         <Button variant="primary" className="w-full" size="lg" loading={busy} type="submit">Create organisation</Button>
         <p className="text-center text-sm text-slate-500">Already registered? <Link to="/login" className="font-medium text-brand-700 hover:underline">Sign in</Link></p>

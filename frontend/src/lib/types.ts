@@ -207,6 +207,10 @@ export interface Asset {
   compatible_parts: string[];
   status: string;
   active: boolean;
+  /** set by the write gate while a breakdown is open */
+  down_since?: string | null;
+  open_work_order_id?: string | null;
+  last_repaired_at?: string | null;
 }
 
 export interface Snapshot {

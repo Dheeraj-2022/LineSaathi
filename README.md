@@ -154,7 +154,7 @@ Dockerfile, docker-compose.yml (Firestore emulator), firestore.rules, firestore.
 ## Tests
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest              # 330 tests
+cd backend;  .venv\Scripts\python.exe -m pytest              # 331 tests
              .venv\Scripts\python.exe -m app.eval.scenarios  # 20 canonical + 20x5 speakers + 20 voice-pack -> docs/SCENARIO_RESULTS.md
              .venv\Scripts\python.exe -m app.eval.scenarios --agent gemini --suite canonical   # same checks, real Gemini
              .venv\Scripts\python.exe -m app.eval.manual_retrieval    # real OEM manuals: right page? -> docs/MANUAL_RETRIEVAL_RESULTS.md
