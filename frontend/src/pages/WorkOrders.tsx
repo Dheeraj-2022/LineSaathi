@@ -1,4 +1,4 @@
-import { Bot, Mic, Plus, ScrollText, Wrench } from "lucide-react";
+import { Bot, Mic, Plus, ScrollText, ShieldAlert, Wrench } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Page } from "../components/Layout";
@@ -153,6 +153,16 @@ export function WorkOrderDetail() {
           </div>
         </div>
       </div>
+      {wo.safety_hold && (
+        <div role="alert" className="mb-5 flex gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-900">
+          <ShieldAlert className="mt-0.5 size-5 shrink-0 text-rose-600" aria-hidden />
+          <div>
+            <p className="font-semibold">Safety hold: {wo.safety_hold.titles.join(" · ")}</p>
+            <p className="mt-1 text-sm">{wo.safety_hold.must_say_first}</p>
+            <p className="mt-1 text-xs text-rose-700">Heard in the technician's report and spoken before anything else. The restart is recorded only after they confirm the lockout is removed and the area is clear.</p>
+          </div>
+        </div>
+      )}
       <Card className="mb-5"><Stepper wo={wo} /></Card>
       {err && <div className="mb-4"><ErrorBox message={err} /></div>}
 

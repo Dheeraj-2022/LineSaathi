@@ -31,6 +31,26 @@ async def lifespan(app: FastAPI):
 
         log.info("Empty store - seeding demonstration data")
         seed(store)
+    if s.seed_on_startup:
+        from app.seed.seed_data import upgrade_demo
+
+        up = upgrade_demo(store)
+        if up.get("upgraded"):
+            log.info("Demo data upgraded: added users %s, assets %s", up["users"], up["assets"])
+    if s.load_oem_pack_on_startup and s.env != "test" and Path(s.oem_manuals_dir).is_dir() and store.get("users", "usr_priya"):
+        # real OEM manuals for the demo plant: ~2 min the first time (text extraction), seconds afterwards (cached,
+        # already-loaded documents are skipped). In a thread so the API is up meanwhile.
+        def load_manuals() -> None:
+            from app.seed.oem_pack import load_oem_pack
+
+            try:
+                r = load_oem_pack(store, s.oem_manuals_dir)
+                log.info("OEM manuals: %d ingested, %d already loaded, %d need OCR, %d duplicates, %d failed",
+                         len(r["ingested"]), len(r["already_loaded"]), len(r["needs_ocr"]), len(r["duplicates"]), len(r["failed"]))
+            except Exception:
+                log.exception("Loading the OEM manual pack failed")
+
+        asyncio.get_running_loop().run_in_executor(None, load_manuals)
     log.info("LineSaathi started (store=%s, gemini=%s, live_model=%s)", store.backend_name, s.gemini_enabled, s.gemini_live_model)
     yield
 

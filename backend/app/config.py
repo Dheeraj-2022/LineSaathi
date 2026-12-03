@@ -30,16 +30,33 @@ class Settings(BaseSettings):
     seed_on_startup: bool = True
 
     # --- Gemini -------------------------------------------------------------
-    # Verified against Google docs (Nov 2026): gemini-3.8-live is the GA Live API
-    # native-audio model on both the Gemini API and Vertex. Kept configurable and
-    # checked at startup with models.list() when a key is present.
+    # Verified with a real key on 2 Dec 2026: gemini-3.8-live connects over the Live API (v1beta) although
+    # models.list() does not show it, and gemini-2.5-flash is listed but returns 404 "no longer available to
+    # new users". So availability is checked with a real call (see agent/gemini.verify_models), and the text
+    # agent walks GEMINI_TEXT_FALLBACK_MODELS when the configured model is retired.
     gemini_api_key: str | None = None
     gemini_use_vertex: bool = False
     gcp_project: str | None = None
-    gcp_location: str = "us-central1"
+    # Verified on Vertex 3 Dec 2026: the text models (gemini-3.5-flash-lite etc.) answer only in "global", while
+    # gemini-3.8-live connects only in regional endpoints (us-central1, asia-south1) - not in "global".
+    gcp_location: str = "global"
+    gemini_live_location: str | None = "asia-south1"  # Vertex location for the Live API; None = gcp_location
     gemini_live_model: str = "gemini-3.8-live"
-    gemini_text_model: str = "gemini-2.5-flash"
+    gemini_text_model: str = "gemini-3.5-flash-lite"
+    gemini_text_fallback_models: str = "gemini-3.5-flash,gemini-3.8-flash"  # comma-separated, tried in order on 404
+    gemini_text_rpm: int | None = None  # client-side request pacing (free tier: 15/min); None = no pacing
     gemini_voice_name: str | None = None
+
+    # --- Rate limits on the paid Gemini paths (per user; 0 = unlimited; the offline agent is never limited) ---
+    voice_sessions_per_hour: int = 30
+    voice_concurrent_sessions: int = 2
+    voice_turns_per_minute: int = 20
+    voice_live_max_minutes: int = 30
+
+    # --- Knowledge ----------------------------------------------------------
+    # Folder of real OEM manuals + oem_pack.json (see app/seed/oem_pack.py). Loaded after the demo seed when present.
+    oem_manuals_dir: str = str(BACKEND_DIR.parent / "OEM Manuals")
+    load_oem_pack_on_startup: bool = True
 
     # --- Optional Google integrations -------------------------------------
     google_chat_webhook_url: str | None = None
@@ -52,6 +69,12 @@ class Settings(BaseSettings):
     @property
     def gemini_enabled(self) -> bool:
         return bool(self.gemini_api_key) or (self.gemini_use_vertex and bool(self.gcp_project))
+
+    @property
+    def text_models(self) -> list[str]:
+        """The configured text model first, then the fallbacks (deduplicated, order kept)."""
+        names = [self.gemini_text_model] + [m.strip() for m in self.gemini_text_fallback_models.split(",")]
+        return list(dict.fromkeys(m for m in names if m))
 
 
 @lru_cache

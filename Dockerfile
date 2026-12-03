@@ -10,6 +10,8 @@ RUN npm run build
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8080 ENV=production STORE_BACKEND=firestore SEED_ON_STARTUP=false
 WORKDIR /app
+# poppler's pdftotext: OEM manual text extraction, ~15x faster than pypdf and more complete (pypdf stays as fallback)
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app

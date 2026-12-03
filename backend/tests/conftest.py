@@ -6,6 +6,7 @@ import os
 os.environ["ENV"] = "test"
 os.environ["STORE_BACKEND"] = "local"
 os.environ["GEMINI_API_KEY"] = ""
+os.environ["GEMINI_USE_VERTEX"] = "false"  # tests never call a real model, whatever backend/.env says
 os.environ["SEED_ON_STARTUP"] = "false"
 os.environ["GOOGLE_CHAT_WEBHOOK_URL"] = ""
 

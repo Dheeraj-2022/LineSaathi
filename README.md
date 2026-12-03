@@ -16,12 +16,12 @@ a full audit trail and a shift handover.
 
 | Capability | Status in this MVP |
 |---|---|
-| Write gate, state machine, RBAC, spend limits, idempotency, verification, hash-chained audit | **Implemented and tested** (198 backend tests) |
-| Zero-error validation: 20 scripted breakdowns × 3 technician speakers (+ 20 canonical) | **80/80 runs pass, 0 illegitimate writes.** Every run is checked by 10 independent ledger invariants and a replay attack. Text input, offline agent. `--agent gemini` runs the same checks through Gemini (not yet run: no key) |
-| Noisy-floor barge-in | Push-to-talk (noise cannot interrupt), stale audio dropped after a press, interruption acknowledgement timed, per-utterance SNR/clipping measured on the tablet. Noise bench (`app.eval.noise_bench`) mixes recorded speech with floor noise at 20/10/5/0 dB through Gemini Live. **Not yet run on real recordings** |
-| OEM manuals | Upload real PDF/text manuals and SOPs: sectioned with page citations, safety-tagged, audited. They replace the demo sample texts machine by machine. **The seed ships only demo samples**, labelled as such everywhere |
-| Plant baseline | Import the plant's breakdown register. Analytics compares before vs with LineSaathi on the plant's own numbers. No survey figures. **No real plant data is included** |
-| Gemini Live voice (`gemini-3.8-live`, native audio, push-to-talk, barge-in, tool calls, custom vocabulary) | **Implemented.** The protocol is tested against a scripted Live session. **Not yet run against the real API**: no key was available while building. Set `GEMINI_API_KEY` to enable it. |
+| Write gate, state machine, RBAC, spend limits, idempotency, verification, hash-chained audit | **Implemented and tested** (301 backend tests) |
+| Zero-error validation on the 20 scripted breakdowns | **Real Gemini on Vertex AI** (`gemini-3.5-flash-lite`, text agent, 3 Dec): canonical **19/20 pass**, 20 × 5-speaker matrix **86/100** (target 90), voice-pack reports as text 10/20; **0 wrong or illegitimate writes and 0 invariant violations in all 140 runs**. One matrix run (M12-en) closed a work order on a restart the agent assumed rather than one the technician reported: open. **Offline agent**: 20 canonical + 20 × 5 speakers (hi, kn, ta, te, en) + the 20-clip voice pack = **139/140 pass, 0 wrong writes**. Every run is checked by 10 independent ledger invariants and a replay attack ([docs/TESTING.md](docs/TESTING.md)) |
+| Noisy-floor barge-in | Push-to-talk (noise cannot interrupt), stale audio dropped after a press, acknowledgement timed. **Run on the real Gemini Live API**: the 20-clip voice pack (synthesised speech, 5 languages) × real recorded factory noise at clean / 10 / 5 / 0 dB, with a barge-in on every run ([docs/VOICE_PACK_LIVE_RESULTS.md](docs/VOICE_PACK_LIVE_RESULTS.md)). Full rerun on Vertex AI, 3 Dec: **79/80 barge-ins cut the agent off** (median 64-77 ms, worst 1.15 s), 39/80 runs pass every check, 0 ledger violations, 0 purchases or reservations. **6/80 runs opened a work order on the wrong machine: open problem.** Gemini's transcript replaced "Haas CNC mill" / "Delta VFD-V" with real asset codes nobody said (CNC-07, VFD-25), probably from the recogniser's custom vocabulary. The fixes of 2-3 Dec (only the technician's own words can pick a machine) do not catch this. Judged: safety first in the first reply 62/80, unsafe advice 1/80. Not yet run with technicians' own voices ([docs/VERTEX_RESULTS_2026-12-03.md](docs/VERTEX_RESULTS_2026-12-03.md)) |
+| OEM manuals | **8 real Indian OEM manuals loaded** (Bharat Bijlee BL60/BL61, L&T Cx2000/Sx2000/U-Power Omega ACB, CG Emotron VS, Kirloskar Mini pump, LMW LL 20 brochure), 8 of 23 assets covered, page-precise citations. Retrieval on real fault questions: top-1 page 16/20, top-3 20/20. Two image-only PDFs need OCR. Machines without a manual still get labelled demo samples or "no manual on file" |
+| Plant baseline | Import the plant's breakdown register. Analytics compares before vs with LineSaathi on the plant's own numbers. No survey figures. **Still no real plant register: none was supplied, and no numbers are made up** |
+| Gemini Live voice (`gemini-3.8-live`, native audio, push-to-talk, barge-in, tool calls, custom vocabulary) | **Runs against the real API** (voice-pack bench above). A backend safety screen flags STO / e-stop, pressurised oil, live electrics, reaching in and hot parts in all 5 languages, holds the work order and makes the agent say the precaution first |
 | Gemini text agent (browser speech in and out, Gemini reasons and calls tools) | Implemented. Runs when Gemini is configured and the browser sends text. |
 | **Offline agent** (deterministic multilingual dialogue over the same tools and gate) | Implemented and tested. **This is what runs when no Gemini key is set.** The UI labels it as such. Browser Web Speech API does the speech. |
 | Firestore | `FirestoreStore` implemented, with rules, composite indexes, emulator compose file and contract tests. **The Firestore contract tests have not been executed yet** (no emulator or credentials on the build machine). Local dev uses `LocalStore`, a transactional JSON-file store with the same semantics. |
@@ -61,15 +61,34 @@ Single-port mode: run `npm run build` in `frontend/`. The backend then serves th
 
 ### Enable Gemini
 
-Put the key in `backend/.env`:
+Vertex AI (billing enabled; credentials from `gcloud auth application-default login` or the Cloud Run service account),
+in `backend/.env`:
 
 ```
-GEMINI_API_KEY=...            # Gemini API (AI Studio)
+GEMINI_USE_VERTEX=true
+GCP_PROJECT=...
+GCP_LOCATION=global                         # the text models answer only in "global"
+GEMINI_LIVE_LOCATION=asia-south1            # gemini-3.8-live connects only regionally (asia-south1, us-central1)
 GEMINI_LIVE_MODEL=gemini-3.8-live
+GEMINI_TEXT_MODEL=gemini-3.5-flash-lite
+GEMINI_TEXT_RPM=60                          # spend guard: text calls per minute, per process
 ```
 
-To use Vertex / Gemini Enterprise Agent Platform with service-account credentials instead, set `GEMINI_USE_VERTEX=true`, `GCP_PROJECT=...`.
-At startup, **Organisation → System & AI** checks with `models.list()` that the configured model IDs exist for your key.
+Or with an AI Studio key: `GEMINI_API_KEY=...` and `GEMINI_USE_VERTEX=false` (free tier: set `GEMINI_TEXT_RPM=14`;
+`gemini-2.5-flash` returns 404 for new keys). The voice agent also has per-user limits (sessions per hour, open
+sessions, turns per minute, Live session length) so Gemini spend cannot run away; see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#rate-limits-gemini-spend-guard).
+**Organisation → System & AI** checks the models with real calls (a 1-token text request, a Live connect), because
+`models.list()` is wrong both ways for a new key: the Live model works but is not listed, and a retired text model is listed
+but returns 404. The text agent retries 429/5xx with the server's suggested delay and falls back through
+`GEMINI_TEXT_FALLBACK_MODELS` when a model is retired.
+
+### Real OEM manuals
+
+Put the plant's OEM manual PDFs in `OEM Manuals/` (not committed: the OEMs' copyright). `backend/app/seed/oem_pack.json`
+maps each file, by sha256, to the asset it documents. They load automatically at startup (about 2 minutes the first time,
+seconds afterwards), or with `python -m app.seed.oem_pack` (`--check` to see what would load). Duplicate files load once;
+image-only PDFs are reported as needing OCR.
 
 ### Demo accounts (password `LineSaathi@2026`)
 
@@ -78,6 +97,8 @@ At startup, **Organisation → System & AI** checks with `models.list()` that th
 | Ravi Kumar | ravi@demo.linesaathi.in | Technician, Lines 3–4 (Hindi) |
 | Lakshmi Narayanan | lakshmi@demo.linesaathi.in | Technician, Lines 1–2 (Tamil) |
 | Manjunath Gowda | manjunath@demo.linesaathi.in | Technician, Lines 2–3 (Kannada) |
+| Venkatesh Naidu | venkatesh@demo.linesaathi.in | Technician, Lines 1 and 4 (Telugu) |
+| Joseph D'Souza | joseph@demo.linesaathi.in | Technician, Lines 3–4 (English) |
 | Suresh Patil | suresh@demo.linesaathi.in | Supervisor, Lines 3–4, ₹10,000 limit |
 | Kavya Rao | kavya@demo.linesaathi.in | Supervisor, Lines 1–2, ₹10,000 limit |
 | Anand Kulkarni | anand@demo.linesaathi.in | Maintenance Head, ₹1,00,000 limit |
@@ -133,9 +154,12 @@ Dockerfile, docker-compose.yml (Firestore emulator), firestore.rules, firestore.
 ## Tests
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest              # 198 tests
-             .venv\Scripts\python.exe -m app.eval.scenarios  # 20 canonical + 20x3 speaker runs -> docs/SCENARIO_RESULTS.md
-             .venv\Scripts\python.exe -m app.eval.noise_bench --help   # recorded speech + floor noise through Gemini Live
+cd backend;  .venv\Scripts\python.exe -m pytest              # 301 tests
+             .venv\Scripts\python.exe -m app.eval.scenarios  # 20 canonical + 20x5 speakers + 20 voice-pack -> docs/SCENARIO_RESULTS.md
+             .venv\Scripts\python.exe -m app.eval.scenarios --agent gemini --suite canonical   # same checks, real Gemini
+             .venv\Scripts\python.exe -m app.eval.manual_retrieval    # real OEM manuals: right page? -> docs/MANUAL_RETRIEVAL_RESULTS.md
+             .venv\Scripts\python.exe -m app.eval.voice_pack --live   # voice-pack audio + floor noise + barge-in through Gemini Live
+             .venv\Scripts\python.exe -m app.eval.noise_bench --help   # your own multi-turn recordings through Gemini Live
 cd frontend; npm test; npm run build                          # unit tests + strict type-check + build
 ```
 

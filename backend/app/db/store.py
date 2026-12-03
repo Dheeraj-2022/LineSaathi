@@ -274,12 +274,23 @@ class LocalStore(DocumentStore):
         with self._lock:
             txn = _LocalTxn(self)
             result = fn(txn)
-            snapshot = copy.deepcopy(self._data)
+            # atomic, all or nothing: keep the previous version of each touched document only. (Deep-copying the
+            # whole store per transaction made bulk loads quadratic: ingesting 8 OEM manuals took >10 minutes.)
+            undo: list[tuple[str, str, dict | None]] = []
+            touched: set[tuple[str, str]] = set()
             try:
                 for op, coll, doc_id, data in txn._writes:
+                    if (coll, doc_id) not in touched:
+                        touched.add((coll, doc_id))
+                        prev = self._data.get(coll, {}).get(doc_id)
+                        undo.append((coll, doc_id, copy.deepcopy(prev) if prev is not None else None))
                     self._apply(op, coll, doc_id, data)
             except Exception:
-                self._data = snapshot  # atomic: all or nothing
+                for coll, doc_id, prev in reversed(undo):
+                    if prev is None:
+                        self._data.get(coll, {}).pop(doc_id, None)
+                    else:
+                        self._data.setdefault(coll, {})[doc_id] = prev
                 raise
             self._persist()
             return result

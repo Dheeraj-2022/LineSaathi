@@ -32,14 +32,17 @@ DEMO_USERS = [
     ("usr_ravi", "Ravi Kumar", "ravi@demo.linesaathi.in", "technician", ["line_3", "line_4"], "hi", None),
     ("usr_lakshmi", "Lakshmi Narayanan", "lakshmi@demo.linesaathi.in", "technician", ["line_1", "line_2"], "ta", None),
     ("usr_manjunath", "Manjunath Gowda", "manjunath@demo.linesaathi.in", "technician", ["line_2", "line_3"], "kn", None),
+    ("usr_venkatesh", "Venkatesh Naidu", "venkatesh@demo.linesaathi.in", "technician", ["line_1", "line_4", "line_5"], "te", None),
+    ("usr_joseph", "Joseph D'Souza", "joseph@demo.linesaathi.in", "technician", ["line_3", "line_4"], "en", None),
     ("usr_suresh", "Suresh Patil", "suresh@demo.linesaathi.in", "supervisor", ["line_3", "line_4"], "hi", None),
-    ("usr_kavya", "Kavya Rao", "kavya@demo.linesaathi.in", "supervisor", ["line_1", "line_2"], "kn", None),
+    ("usr_kavya", "Kavya Rao", "kavya@demo.linesaathi.in", "supervisor", ["line_1", "line_2", "line_5"], "kn", None),
     ("usr_anand", "Anand Kulkarni", "anand@demo.linesaathi.in", "maintenance_head", [], "en", None),
     ("usr_priya", "Priya Sharma", "admin@demo.linesaathi.in", "plant_admin", [], "en", None),
 ]
 
 LINES = [("line_1", "Line 1", "1", "Machining"), ("line_2", "Line 2", "2", "Assembly"),
-         ("line_3", "Line 3", "3", "Press shop"), ("line_4", "Line 4", "4", "Welding & utilities")]
+         ("line_3", "Line 3", "3", "Press shop"), ("line_4", "Line 4", "4", "Welding & utilities"),
+         ("line_5", "Line 5", "5", "Tool room (CNC)")]
 
 ASSETS = [
     dict(id="ast_pr250", code="PR-250", name="Hydraulic Press 250T", type="hydraulic_press", line_id="line_3",
@@ -55,7 +58,7 @@ ASSETS = [
          make="Kirloskar", model="KMP-100", criticality="medium", type_keywords=["press", "power press"],
          aliases=["power press", "mechanical press", "PP 100"], compatible_parts=["CL-100", "BRG-6205"]),
     dict(id="ast_cnc07", code="CNC-07", name="CNC Turning Centre", type="cnc_lathe", line_id="line_1",
-         make="Ace Micromatic", model="LT-2", criticality="high", type_keywords=["lathe", "cnc", "turning"],
+         make="LMW", model="LL 20", criticality="high", type_keywords=["lathe", "cnc", "turning"],
          aliases=["lathe", "CNC", "turning machine", "CNC 7", "सीएनसी"], compatible_parts=["CP-07", "BRG-6205"]),
     dict(id="ast_cv03", code="CV-03", name="Press Shop Transfer Conveyor", type="conveyor", line_id="line_3",
          make="Elecon", model="BC-30", criticality="medium", type_keywords=["conveyor", "belt"],
@@ -66,6 +69,53 @@ ASSETS = [
     dict(id="ast_wr05", code="WR-05", name="MIG Welding Robot", type="welding_robot", line_id="line_4",
          make="Fanuc", model="ARC Mate 100", criticality="medium", type_keywords=["robot", "welding"],
          aliases=["welding robot", "robot", "MIG robot"], compatible_parts=["WT-05"]),
+] + [
+    # ---- drives, breaker and pump covered by the REAL Indian OEM manuals in "OEM Manuals/" (app/seed/oem_pack.json)
+    dict(id=f"ast_{code.lower().replace('-', '')}", code=code, name=name, type=typ, line_id=line, make=make, model=model,
+         criticality=crit, type_keywords=kws, aliases=aliases, compatible_parts=[])
+    for code, name, typ, line, make, model, crit, kws, aliases in [
+        ("VFD-25", "PR-250 pump motor drive", "ac_drive", "line_3", "Bharat Bijlee", "BL61", "high", ["drive", "vfd", "inverter"],
+         ["BL61", "BL 61", "Bharat Bijlee drive", "bada press ka drive", "250 ton press drive", "PR 250 drive", "PR-250 drive"]),
+        ("VFD-10", "PP-100 main motor drive", "ac_drive", "line_2", "Bharat Bijlee", "BL60", "medium", ["drive", "vfd", "inverter"],
+         ["BL60", "BL 60", "power press drive", "PP 100 drive", "PP-100 drive"]),
+        ("VFD-03", "CV-03 transfer conveyor drive", "ac_drive", "line_3", "L&T", "CX2000", "medium", ["drive", "vfd", "inverter"],
+         ["CX2000", "CX 2000", "L&T drive", "LT drive", "transfer conveyor drive", "CV 03 drive", "CV-03 drive"]),
+        ("VFD-16", "PR-160 pump motor drive", "ac_drive", "line_1", "L&T", "SX2000", "medium", ["drive", "vfd", "inverter"],
+         ["SX2000", "SX 2000", "LTVF SX2000", "chhota press drive", "PR 160 drive", "PR-160 drive"]),
+        ("VFD-12", "AC-12 compressor drive", "ac_drive", "line_4", "CG Emotron", "VS", "high", ["drive", "vfd", "inverter"],
+         ["Emotron", "Emotron drive", "Emotron VS", "compressor drive", "compressor VFD"]),
+        ("ACB-01", "Main incomer air circuit breaker", "air_circuit_breaker", "line_4", "L&T", "U-Power Omega", "high",
+         ["breaker", "acb"], ["ACB", "incomer", "incomer ACB", "main incomer", "Omega breaker", "U-Power Omega", "Omega ACB"]),
+        ("PMP-01", "Part washer pump", "water_pump", "line_2", "Kirloskar", "Mini 40S", "low", ["pump"],
+         ["washer pump", "washing pump", "Kirloskar pump", "Mini pump", "Mini 40S"]),
+    ]
+] + [
+    # ---- machines named in the 20-clip multilingual voice pack (wav_16k/, manifest.csv). No OEM manual for these is on
+    # file: the agent must say so and fall back to the plant's lockout SOP, never invent manual content.
+    dict(id=f"ast_{code.lower().replace('-', '')}", code=code, name=name, type=typ, line_id=line, make=make, model=model,
+         criticality=crit, type_keywords=kws, aliases=aliases, compatible_parts=[])
+    for code, name, typ, line, make, model, crit, kws, aliases in [
+        ("DRV-101", "Line 1 main drive", "ac_drive", "line_1", "ABB", "ACS880-07", "high", ["drive", "vfd", "inverter"],
+         ["ABB ACS880", "ACS880", "ACS 880", "ABB 880", "एबीबी ACS880", "ಎಬಿಬಿ ACS880", "ஏபிபி ACS880", "ఏబీబీ ACS880"]),
+        ("DRV-201", "Line 2 press drive", "ac_drive", "line_2", "ABB", "ACS880-07", "high", ["drive", "vfd", "inverter"],
+         ["ABB ACS880", "ACS880", "ACS 880", "ABB 880", "press drive", "एबीबी ACS880", "ಎಬಿಬಿ ACS880", "ஏபிபி ACS880", "ఏబీబీ ACS880"]),
+        ("DRV-580", "Assembly line drive", "ac_drive", "line_2", "ABB", "ACS580", "medium", ["drive", "vfd", "inverter"],
+         ["ABB ACS580", "ACS580", "ACS 580", "ABB 580", "एबीबी ACS580", "ಎಬಿಬಿ ACS580", "ஏபிபி ACS580", "ఏబీబీ ACS580"]),
+        ("HPU-34", "Hydraulic power unit, presses 3 and 4", "hydraulic_power_unit", "line_3", "Bosch Rexroth", "HPU", "high",
+         ["power unit", "hpu"], ["Bosch Rexroth", "Rexroth", "Bosch Rexroth power unit", "Rexroth power unit", "hydraulic power unit", "HPU",
+                                 "बॉश रेक्सरोथ", "रेक्सरोथ", "ಬಾಷ್ ರೆಕ್ಸ್‌ರೋತ್", "ரெக்ஸ்ரோத்", "బాష్ రెక్స్‌రోత్", "రెక్స్‌రోత్"]),
+        ("DLT-04", "Line 4 conveyor drive", "ac_drive", "line_4", "Delta", "VFD-V", "medium", ["drive", "vfd", "inverter"],
+         ["Delta VFD-V", "Delta VFD V", "Delta VFD", "VFD-V", "VFD V", "Delta drive", "डेल्टा", "ಡೆಲ್ಟಾ", "டெல்டா", "డెల్టా"]),
+        ("HAAS-VF", "Haas CNC vertical mill", "cnc_mill", "line_5", "Haas", "VF-2", "high", ["mill", "milling", "cnc"],
+         ["Haas", "Haas mill", "Haas CNC mill", "Haas CNC", "Haas VF", "CNC mill", "vertical mill", "हास मिल", "ಹಾಸ್ ಮಿಲ್", "ஹாஸ் மில்", "హాస్ మిల్"]),
+        ("HAAS-ST", "Haas CNC lathe (NGC)", "cnc_lathe", "line_5", "Haas", "ST-10 NGC", "high", ["lathe", "turning", "cnc"],
+         ["Haas", "Haas lathe", "Haas NGC lathe", "Haas ST", "हास लेथ", "ಹಾಸ್ ಲೇತ್", "ஹாஸ் லேத்", "హాస్ లేత్"]),
+        ("PLC-1200", "Assembly line PLC", "plc", "line_2", "Siemens", "S7-1200", "high", ["plc"],
+         ["S7-1200", "S7 1200", "Siemens S7", "Siemens PLC", "S7 PLC", "सीमेंस PLC", "ಸೀಮೆನ್ಸ್ PLC", "சீமென்ஸ் PLC", "సీమెన్స్ PLC"]),
+        ("CNC-840", "5-axis machining centre", "cnc_machining_centre", "line_5", "Siemens", "SINUMERIK 840D sl", "high",
+         ["machining centre", "machining center", "cnc"], ["SINUMERIK", "Sinumerik 840D", "840D", "840D sl", "Siemens CNC", "SINAMICS",
+                                                     "सिनुमेरिक", "ಸಿನುಮೆರಿಕ್", "சினுமெரிக்", "సినుమెరిక్"]),
+    ]
 ]
 
 PARTS = [
@@ -81,7 +131,7 @@ PARTS = [
     ("GM-03", "Conveyor gear motor 1.5 kW", "motor", [("Elecon OEM", 22000, 12, "oem"), ("Hosur Electricals (local dealer)", 26500, 2, "local_dealer")]),
     ("AF-12", "Compressor air filter element", "filter", [("Elgi service centre", 1100, 1, "local_dealer")]),
     ("BLT-B52", "V-belt B52", "belt", [("Hosur Electricals (local dealer)", 650, 1, "local_dealer")]),
-    ("CP-07", "Coolant pump 0.37 kW", "pump", [("Ace Micromatic OEM", 6500, 4, "oem")]),
+    ("CP-07", "Coolant pump 0.37 kW", "pump", [("LMW service (OEM spares)", 6500, 4, "oem")]),
     ("WT-05", "MIG contact tips (pack of 25)", "consumable", [("Fanuc service", 1800, 2, "oem")]),
 ]
 
@@ -166,7 +216,7 @@ MANUALS = [
      "Use ISO VG 68 anti-wear hydraulic oil (HO-68). Change every 4000 hours. Never mix grades.", False),
     ("man_bc30_4", "manual", "Elecon BC-30 Conveyor Manual", "§4 Belt tracking and slip", ["conveyor"], [],
      "Belt slip is caused by low tension, a worn belt or a glazed drive pulley. Check tension; replace belt BLT-C30 if cracked.", False),
-    ("man_lt2_9", "manual", "Ace Micromatic LT-2 Manual", "§9 Coolant system", ["cnc_lathe"], [],
+    ("man_lt2_9", "manual", "Demo sample: CNC lathe coolant system note", "§9 Coolant system", ["cnc_lathe"], [],
      "No coolant flow with the pump running indicates a failed pump CP-07 or a blocked strainer. Clean the strainer first.", False),
     ("man_eg37_6", "manual", "Elgi EG-37 Compressor Manual", "§6 Low delivery pressure", ["air_compressor"], [],
      "Low delivery pressure is usually caused by a clogged air filter (AF-12) or a slipping V-belt (BLT-B52).", False),
@@ -275,6 +325,40 @@ def _seed(store: DocumentStore, *, reset: bool = False) -> dict:
     put("inventory", "inv_shakti_sk250", {"org_id": OTHER_ORG, "part_number": "SK-250", "location": "Stores", "on_hand": 5.0, "reserved": 0.0,
                                           "reorder_level": 1.0, "last_counted_at": _ago(3), "mismatch_flag": False, "physical_count": None})
     return {"seeded": True, "organizations": 2}
+
+
+def upgrade_demo(store: DocumentStore) -> dict:
+    """Add demo users and assets introduced after a store was first seeded (idempotent; never overwrites).
+
+    Only touches the demo organisation, and only when it is marked demo_data. Without this, a dev store seeded before
+    the OEM-manual assets existed would reject the real manuals ("Unknown asset code").
+    """
+    org = store.get("organizations", ORG)
+    # stores seeded before 30 Nov 2026 lack the demo_data flag: recognise the seeded demo org by its name too
+    if not org or not (org.get("demo_data") or org.get("name") == "Demo Auto Components Pvt Ltd"):
+        return {"upgraded": False}
+    added: dict[str, list[str]] = {"users": [], "assets": []}
+    created_at = _iso(2026, 1, 5)
+    pw = None
+    for lid, name, num, area in LINES:
+        if store.get("lines", lid) is None:
+            store.set("lines", lid, {"id": lid, "org_id": ORG, "factory_id": "fac_hosur", "name": name, "number": num, "area": area,
+                                     "created_at": created_at})
+    for uid, name, email, role, lines, lang, limit in DEMO_USERS:
+        if store.get("users", uid) is None:
+            pw = pw or hash_password(DEMO_PASSWORD)
+            store.set("users", uid, {"id": uid, "org_id": ORG, "name": name, "email": email, "role": role, "line_ids": lines,
+                                     "factory_id": "fac_hosur", "preferred_language": lang, "approval_limit": limit, "password_hash": pw,
+                                     "active": True, "created_at": created_at})
+            added["users"].append(uid)
+    for a in ASSETS:
+        a = dict(a)
+        aid = a.pop("id")
+        if store.get("assets", aid) is None:
+            store.set("assets", aid, {**a, "id": aid, "org_id": ORG, "factory_id": "fac_hosur", "status": "running", "active": True,
+                                      "created_at": created_at})
+            added["assets"].append(a["code"])
+    return {"upgraded": bool(added["users"] or added["assets"]), **added}
 
 
 if __name__ == "__main__":

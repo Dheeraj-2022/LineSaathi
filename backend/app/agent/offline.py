@@ -192,6 +192,13 @@ TPL: dict[str, dict[str, str]] = {
         "kn": "ಸರಿ, ಈಗ ಏನೂ ಮಾಡುವುದಿಲ್ಲ. ಬೇಕಾದಾಗ ಹೇಳಿ.",
         "te": "సరే, ఇప్పుడు ఏమీ చేయను. అవసరమైనప్పుడు చెప్పండి.",
     },
+    "safety_first": {
+        "hi": "Ruko, pehle safety: {msg} Machine band aur lockout ho gayi, confirm kijiye.",
+        "en": "Stop, safety first: {msg} Confirm the machine is stopped and locked out.",
+        "ta": "நில்லுங்கள், முதலில் பாதுகாப்பு: {msg} மெஷின் நிறுத்தி லாக்அவுட் செய்ததை உறுதிப்படுத்துங்கள்.",
+        "kn": "ನಿಲ್ಲಿ, ಮೊದಲು ಸುರಕ್ಷತೆ: {msg} ಮಷೀನ್ ನಿಲ್ಲಿಸಿ ಲಾಕ್‌ಔಟ್ ಮಾಡಿದ್ದೀರಿ ಎಂದು ದೃಢೀಕರಿಸಿ.",
+        "te": "ఆగండి, ముందు భద్రత: {msg} మెషిన్ ఆపి లాక్‌అవుట్ చేశారని నిర్ధారించండి.",
+    },
     "error": {
         "hi": "Yeh nahi ho paaya: {msg}", "en": "That could not be done: {msg}",
         "ta": "இதைச் செய்ய முடியவில்லை: {msg}", "kn": "ಇದನ್ನು ಮಾಡಲಾಗಲಿಲ್ಲ: {msg}",
@@ -238,6 +245,7 @@ class OfflineAgent:
         self.tools = toolbox
         self.stage = "need_asset" if not session.work_order_id else "await_restart"
         self.ctx: dict = {}
+        self.safety_said: set[str] = set()
 
     def greet(self) -> str:
         return t("greet", self.s.language, name=self.s.actor.name.split()[0])
@@ -250,7 +258,15 @@ class OfflineAgent:
         if self.stage == "done" and text.strip():
             self.stage, self.ctx, self.s.work_order_id = "need_asset", {}, None
         handler = getattr(self, f"_on_{self.stage}")
-        return handler(text)
+        reply = handler(text)
+        hold = self.s.safety_hold
+        new = [h for h in (hold or {}).get("hazards", []) if h not in self.safety_said]
+        if new:  # safety before anything else, the first time each hazard is heard (services/safety.py)
+            from app.services.safety import HAZARDS
+
+            self.safety_said.update(new)
+            reply = t("safety_first", self.lang, msg=" ".join(HAZARDS[h].instruction for h in new)) + " " + reply
+        return reply
 
     # ---- stages
     def _on_need_asset(self, text: str) -> str:

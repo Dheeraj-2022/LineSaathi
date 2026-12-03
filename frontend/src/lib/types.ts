@@ -63,6 +63,8 @@ export interface WorkOrder {
   completion?: { cause_code: string; cause: string; action_taken: string; parts_consumed: PartQty[]; notes: string } | null;
   summary?: { cause: string; action: string; parts: string; downtime_minutes: number; purchase_requests: string[] } | null;
   inventory_mismatch?: { part_number: string; system_on_hand: number; physical_count: number } | null;
+  /** hazards heard in the technician's report (backend safety screen); repeated in the restart read-back */
+  safety_hold?: { hazards: string[]; titles: string[]; must_say_first: string; at: string } | null;
   active_proposal_id: string | null;
 }
 

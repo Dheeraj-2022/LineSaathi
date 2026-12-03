@@ -129,6 +129,7 @@ export function Voice() {
         case "error":
           setError(m.message as string);
           setConfirmBusy(false);
+          if (m.code === "rate_limited") setStatus("idle"); // the turn was refused, nothing is coming back
           break;
       }
     };

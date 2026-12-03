@@ -32,6 +32,7 @@ from app.services import knowledge
 from app.services.audit import UnitOfWork, publish_sinks
 from app.services.events import hub
 from app.services.language import readback_code
+from app.services.safety import RESTART_CONFIRMATION
 
 log = logging.getLogger("linesaathi.gate")
 S = WOState
@@ -121,7 +122,8 @@ class WriteGate:
 
     # ------------------------------------------------------------------ 1. open
     def open_work_order(self, actor: Actor, *, asset_id: str, symptoms: str, reported_text: str = "", language: str = "hi",
-                        severity: str = "high", session_id: str | None = None, idem_key: str | None = None) -> dict:
+                        severity: str = "high", session_id: str | None = None, idem_key: str | None = None,
+                        safety_hold: dict | None = None) -> dict:
         actor.require("workorder.create")
         if not symptoms or len(symptoms.strip()) < 3:
             raise ValidationFailed("Describe the breakdown symptoms before opening a work order")
@@ -152,6 +154,7 @@ class WriteGate:
                 "diagnosis": None, "inventory_check": None, "active_proposal_id": None, "approval_request_ids": [],
                 "purchase_request_ids": [], "reservation_ids": [], "restart": None, "completion": None,
                 "downtime_minutes": None, "closed_at": None,
+                "safety_hold": {**safety_hold, "at": ts} if safety_hold else None,
             }
             _move(wo, S.ASSET_IDENTIFIED, actor, f"Asset resolved to {asset['code']}")
             wo_id = f"wo_{actor.org_id}_{number}"
@@ -164,6 +167,9 @@ class WriteGate:
                       details={"asset_code": asset["code"], "language": language, "severity": severity, "reported_text": reported_text})
             uow.audit("workorder.asset_identified", actor=None, entity_type="work_order", entity_id=wo_id, work_order_id=wo_id,
                       summary=f"Asset identified: {asset['code']} {asset['name']} ({line['name']})", details={"asset_id": asset_id})
+            if safety_hold:
+                uow.audit("workorder.safety_hold", actor=None, entity_type="work_order", entity_id=wo_id, work_order_id=wo_id,
+                          summary=f"Safety hold: {'; '.join(safety_hold['titles'])}", details={"hazards": safety_hold["hazards"]})
             return {"work_order": wo, "existing": False}
 
         res = self._run(actor, "open_work_order", body, idem_key)
@@ -411,6 +417,9 @@ class WriteGate:
             parts_txt = ", ".join(f"{c['part_number']} ({readback_code(c['part_number'], language)}) x{c['quantity']}" for c in consumed) or "no parts"
             readback = (f"Machine restarted and running. Cause: {payload['cause']}. Action: {action_taken}. Parts: {parts_txt}."
                         if restart_ok else f"Machine did NOT restart. Notes: {payload['notes'] or 'none'}.")
+            if restart_ok and wo.get("safety_hold"):
+                payload["safety_confirmation"] = RESTART_CONFIRMATION
+                readback += f" Safety: {RESTART_CONFIRMATION}"
             target = None
         else:
             raise ValidationFailed(f"Unknown proposal kind '{kind}'")

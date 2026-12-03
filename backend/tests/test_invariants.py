@@ -87,9 +87,9 @@ def test_runner_fails_when_the_spend_gate_regresses(monkeypatch):
 
 def test_matrix_shape():
     m = matrix()
-    assert len(BREAKDOWNS) == 20 and len(m) == 60
+    assert len(BREAKDOWNS) == 20 and len(m) == 100
     assert {(s.speaker, s.lang) for s in m} == set(SPEAKERS)
-    assert all(b["say"].keys() == {"hi", "kn", "ta"} for b in BREAKDOWNS)
+    assert all(b["say"].keys() == {"hi", "kn", "ta", "te", "en"} for b in BREAKDOWNS)
 
 
 @pytest.mark.parametrize("sc", matrix(), ids=[s.id for s in matrix()])

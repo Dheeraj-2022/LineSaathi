@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.core.context import Actor, Tenant
 from app.core.errors import Conflict, ValidationFailed
@@ -30,7 +30,8 @@ from app.services.knowledge import SAMPLE_PROVENANCE as SAMPLE
 from app.services.knowledge import chunk_applies
 from app.services.language import compact_code
 
-MAX_BYTES = 25_000_000
+MAX_BYTES = 25_000_000  # browser uploads (Cloud Run caps HTTP/1 request bodies at 32 MB)
+BULK_MAX_BYTES = 150_000_000  # server-side bulk load of an OEM manual pack (scanned-image manuals reach ~50 MB)
 MAX_CHUNK_CHARS = 1400
 CHUNK_OVERLAP = 200
 BATCH = 400  # writes per transaction (Firestore max is 500)
@@ -38,12 +39,13 @@ BATCH = 400  # writes per transaction (Firestore max is 500)
 UPLOADED = {"manual": "oem_upload", "sop": "plant_sop"}
 
 # Section headings found in OEM manuals: "7.2 Troubleshooting", "§7.2 ...", "Chapter 7 ...", "SECTION 4 ...", "4. MAINTENANCE"
+# Case matters: "7.2 Troubleshooting" and "4. MAINTENANCE" are headings, "1. Check the wiring" (a step) and
+# "0.00 kHz to maximum" (a value) are not. Only the chapter/section/part keyword is case-insensitive.
 _HEADING = re.compile(
     r"^\s*(?:§\s*\d+(?:\.\d+)*\.?\s+\S.*"
-    r"|(?:chapter|section|part)\s+[\dIVXivx]+[\s.:-]+\S.*"
-    r"|\d+(?:\.\d+){1,3}\.?\s+[A-Z(].{2,90}"
-    r"|\d{1,2}\.\s+[A-Z][A-Z0-9 ,&/()-]{3,80})\s*$",
-    re.IGNORECASE,
+    r"|(?i:chapter|section|part)\s+[\dIVXivx]+[\s.:-]+\S.*"
+    r"|[1-9]\d?(?:\.\d{1,2}){1,3}\.?\s+[A-Z(].{2,90}"
+    r"|[1-9]\d?\.\s+[A-Z][A-Z0-9 ,&/()-]{3,80})\s*$"
 )
 _SAFETY = re.compile(
     r"\b(warning|danger|caution|lockout|tagout|loto|lock[- ]out|isolat(?:e|ion)|de-?energi[sz]e|ppe|hazard|"
@@ -58,12 +60,63 @@ class Section:
     page_start: int
     page_end: int
     text: str
+    marks: list = field(default_factory=list)  # (offset in text where a page starts, page number)
+
+    def page_at(self, offset: int) -> int:
+        page = self.page_start
+        for off, pno in self.marks:
+            if off > offset:
+                break
+            page = pno
+        return page
 
 
 # ------------------------------------------------------------------ extraction
+PDFTOTEXT_TIMEOUT_S = 240
+
+
+def _pdftotext(raw: bytes) -> list[str] | None:
+    """Poppler's pdftotext, when installed (Docker image: poppler-utils). Pages are separated by form feeds.
+
+    Measured on the plant's real OEM manuals (2 Dec 2026): L&T CX2000, 182 pages, 2 s with pdftotext vs 32 s
+    with pypdf, which also recovered only ~55% of the text. Returns None when the tool is unavailable or fails.
+    """
+    import shutil
+    import subprocess
+
+    import os
+    import tempfile
+
+    exe = shutil.which("pdftotext")
+    if not exe:
+        return None
+    # PDF input must be a real file: pdftotext needs to seek, and reading from stdin returns nothing on some builds
+    fd, tmp = tempfile.mkstemp(suffix=".pdf")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw)
+        out = subprocess.run([exe, "-raw", "-enc", "UTF-8", tmp, "-"], capture_output=True, timeout=PDFTOTEXT_TIMEOUT_S, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    if out.returncode != 0 or not out.stdout:
+        return None
+    pages = out.stdout.decode("utf-8", errors="replace").split("\f")
+    if pages and not pages[-1].strip():
+        pages = pages[:-1]  # pdftotext ends the last page with a form feed
+    return pages
+
+
 def extract_pages(filename: str, raw: bytes) -> list[str]:
     name = filename.lower()
     if name.endswith(".pdf") or raw[:5] == b"%PDF-":
+        fast = _pdftotext(raw)
+        if fast is not None:
+            return [_clean(p) for p in fast]
         try:
             from pypdf import PdfReader
         except ImportError as e:  # pragma: no cover - listed in requirements.txt
@@ -105,6 +158,8 @@ def split_sections(pages: list[str]) -> list[Section]:
                 continue
             if cur is None:
                 cur = Section(heading="", page_start=pno, page_end=pno, text="")
+            if not cur.marks or cur.marks[-1][1] != pno:
+                cur.marks.append((len(cur.text), pno))
             cur.text += s + "\n"
             cur.page_end = pno
     if cur and cur.text.strip():
@@ -118,9 +173,15 @@ def _looks_like_toc(line: str) -> bool:
 
 
 def chunk_section(sec: Section) -> list[str]:
-    text = sec.text.strip()
+    return [body for body, _, _ in chunk_section_pages(sec)]
+
+
+def chunk_section_pages(sec: Section) -> list[tuple[str, int, int]]:
+    """Chunks of a section with the pages *that chunk's text* came from, so a citation points at the right page
+    of a long chapter rather than at the whole chapter's page range."""
+    text = sec.text.rstrip()
     if len(text) <= MAX_CHUNK_CHARS:
-        return [text]
+        return [(text.strip(), sec.page_start, sec.page_end)] if text.strip() else []
     out, start = [], 0
     while start < len(text):
         end = min(len(text), start + MAX_CHUNK_CHARS)
@@ -128,11 +189,13 @@ def chunk_section(sec: Section) -> list[str]:
             cut = max(text.rfind(". ", start + MAX_CHUNK_CHARS // 2, end), text.rfind("\n", start + MAX_CHUNK_CHARS // 2, end))
             if cut > start:
                 end = cut + 1
-        out.append(text[start:end].strip())
+        body = text[start:end].strip()
+        if body:
+            out.append((body, sec.page_at(start), sec.page_at(max(start, end - 2))))
         if end >= len(text):
             break
         start = max(end - CHUNK_OVERLAP, start + 1)
-    return [c for c in out if c]
+    return out
 
 
 def part_numbers_in(text: str, catalogue: list[str]) -> list[str]:
@@ -144,14 +207,18 @@ def part_numbers_in(text: str, catalogue: list[str]) -> list[str]:
 # ------------------------------------------------------------------ ingestion
 def ingest_document(store: DocumentStore, actor: Actor, *, filename: str, raw: bytes, title: str, doc_type: str = "manual",
                     make: str = "", model: str = "", revision: str = "", language: str = "en",
-                    asset_types: list[str] | None = None, asset_codes: list[str] | None = None) -> dict:
+                    asset_types: list[str] | None = None, asset_codes: list[str] | None = None,
+                    pages: list[str] | None = None, source: str = "", max_bytes: int = MAX_BYTES) -> dict:
+    """Ingest one manual / SOP. ``pages`` may carry text already extracted from ``raw`` (bulk loads cache it);
+    ``raw`` is still required, because its sha256 identifies the document."""
     actor.require("admin.manage")
     if doc_type not in UPLOADED:
         raise ValidationFailed("doc_type must be 'manual' or 'sop'")
     if not raw:
         raise ValidationFailed("The file is empty")
-    if len(raw) > MAX_BYTES:
-        raise ValidationFailed(f"File larger than {MAX_BYTES // 1_000_000} MB")
+    if len(raw) > max_bytes:
+        raise ValidationFailed(f"File larger than {max_bytes // 1_000_000} MB. Load large manuals on the server with "
+                               "'python -m app.seed.oem_pack' (Cloud Run caps uploads at 32 MB), or compress the PDF's images.")
     title = (title or filename).strip()
     if len(title) < 3:
         raise ValidationFailed("Give the document a title")
@@ -167,7 +234,7 @@ def ingest_document(store: DocumentStore, actor: Actor, *, filename: str, raw: b
     if unknown:
         raise ValidationFailed(f"Unknown asset code(s): {', '.join(unknown)}")
 
-    pages = extract_pages(filename, raw)
+    pages = [_clean(p) for p in pages] if pages is not None else extract_pages(filename, raw)
     chars = sum(len(p) for p in pages)
     if chars < 40:
         raise ValidationFailed("No extractable text. This looks like a scanned PDF: run OCR (e.g. Document AI or ocrmypdf) and upload again.")
@@ -180,10 +247,10 @@ def ingest_document(store: DocumentStore, actor: Actor, *, filename: str, raw: b
             "revision": revision.strip()}
     chunks: list[dict] = []
     for sec in sections:
-        for i, body in enumerate(chunk_section(sec)):
-            heading = sec.heading or (f"Page {sec.page_start}" if sec.page_start == sec.page_end else f"Pages {sec.page_start}-{sec.page_end}")
+        for i, (body, p0, p1) in enumerate(chunk_section_pages(sec)):
+            heading = sec.heading or (f"Page {p0}" if p0 == p1 else f"Pages {p0}-{p1}")
             chunks.append({**base, "section": heading + (f" (part {i + 1})" if i else ""), "content": body,
-                           "page_start": sec.page_start, "page_end": sec.page_end,
+                           "page_start": p0, "page_end": p1,
                            "safety": bool(_SAFETY.search(body) or _SAFETY.search(sec.heading)),
                            "part_numbers": part_numbers_in(body, catalogue)})
     if not chunks:
@@ -192,7 +259,8 @@ def ingest_document(store: DocumentStore, actor: Actor, *, filename: str, raw: b
     lib = {"org_id": actor.org_id, "title": title, "doc_type": doc_type, "filename": filename, "sha256": sha, "bytes": len(raw),
            "pages": len(pages), "sections": len(sections), "chunks": len(chunks), "make": make.strip(), "model": model.strip(),
            "revision": revision.strip(), "language": language, "asset_types": asset_types, "asset_codes": asset_codes,
-           "provenance": provenance, "status": "ingesting", "uploaded_by": actor.user_id, "uploaded_by_name": actor.name,
+           "provenance": provenance, "source": source.strip(), "status": "ingesting", "uploaded_by": actor.user_id,
+           "uploaded_by_name": actor.name,
            "uploaded_at": now_iso(), "safety_sections": sum(c["safety"] for c in chunks),
            "part_numbers": sorted({pn for c in chunks for pn in c["part_numbers"]})}
     _audited(store, actor, actor.org_id, lambda txn: txn.create("document_library", lib_id, lib), "document.upload_started",

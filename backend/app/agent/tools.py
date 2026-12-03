@@ -19,7 +19,7 @@ from app.core.context import Actor, Tenant
 from app.core.errors import DomainError
 from app.core.util import inr, new_id, now_iso
 from app.db.store import DocumentStore
-from app.services import knowledge
+from app.services import knowledge, safety
 from app.services.gate import WriteGate
 from app.services.language import detect_language, is_no, is_yes, readback_code
 from app.services.views import workflow_snapshot
@@ -39,6 +39,10 @@ class AgentSession:
     last_user_text: str = ""
     last_symptoms: str = ""
     pending_candidates: list[dict] = field(default_factory=list)
+    safety_hold: dict | None = None  # hazards heard in this conversation (services/safety.py)
+    report_words: list[str] = field(default_factory=list)  # the technician's own words since the last work order was opened
+    identified_codes: set[str] = field(default_factory=set)  # machines identify_asset singled out from those words
+    clarify_mark: str | None = None  # last_user_text when "which machine?" was asked
     metrics: dict = field(default_factory=lambda: {"utterances": 0, "barge_ins": 0, "barge_in_acks": [], "stale_audio_chunks_dropped": 0})
 
     @property
@@ -110,6 +114,7 @@ class AgentSession:
         lang = language or (detect_language(text) if role == "technician" else self.language)
         if role == "technician":
             self.last_user_text = text
+            self.report_words.append(text)
             if lang != "en" or self.language == "en":
                 self.language = lang
         entry = {"org_id": self.actor.org_id, "session_id": self.id, "work_order_id": self.work_order_id, "role": role,
@@ -228,33 +233,83 @@ class Toolbox:
         return self.s.tenant.get("work_orders", self.s.work_order_id)
 
     # ----------------------------------------------------------------- read tools
+    def _screen(self, *texts: str) -> dict | None:
+        """Safety screen of what the technician said (their own words, not only the model's paraphrase)."""
+        self.s.safety_hold = safety.merge(self.s.safety_hold, safety.assess(*texts, self.s.last_user_text))
+        return self.s.safety_hold
+
+    def _technician_words(self) -> str:
+        words = list(self.s.report_words)
+        cur = (self.s.last_user_text or "").strip()
+        if cur and cur not in words:  # Live: the current utterance may still be a partial transcript, not yet logged
+            words.append(cur)
+        return "\n".join(w for w in words if w.strip())
+
     def identify_asset(self, spoken_reference: str, line: str | None = None) -> dict:
-        r = knowledge.resolve_asset(self.s.tenant, spoken_reference, line)
+        # Resolve against the model's reference AND the technician's own words: on the voice pack Gemini passed only
+        # "conveyor" for "conveyor drive on the Delta VFD-V" and a work order was opened on the wrong machine.
+        heard = self._technician_words()
+        text = spoken_reference if not heard or heard in spoken_reference else f"{spoken_reference}\n{heard}"
+        r = knowledge.resolve_asset(self.s.tenant, text, line)
+        if heard and r["status"] == "identified":
+            # The machine must be singled out by what the TECHNICIAN said, not only by the model's paraphrase. Live voice
+            # pack at 0 dB: the technician said "this VFD", the model named another drive, and a work order followed.
+            own = knowledge.resolve_asset(self.s.tenant, heard)
+            if not (own["status"] == "identified" and own["asset"]["code"] == r["asset"]["code"]):
+                others = [c for c in own["candidates"] if c["code"] != r["asset"]["code"]][:4]
+                r = {"status": "ambiguous", "candidates": [r["asset"], *others],
+                     "message": "The technician's own words do not single out this machine. Ask them to confirm which machine "
+                                "(name and line) before opening a work order."}
         self.s.pending_candidates = r["candidates"] if r["status"] == "ambiguous" else []
         if r["status"] == "identified":
+            self.s.identified_codes.add(r["asset"]["code"])
+        elif r["status"] == "ambiguous":
+            self.s.clarify_mark = (self.s.last_user_text or "").strip()
+        hold = self._screen(spoken_reference)
+        extra = {"safety": hold} if hold else {}
+        if r["status"] == "identified":
             a = r["asset"]
-            return ok(f"Identified {a['code']} {a['name']} on {a['line']}.", asset=a)
+            return ok(f"Identified {a['code']} {a['name']} on {a['line']}." + (" SAFETY FIRST: see 'safety'." if hold else ""), asset=a, **extra)
         if r["status"] == "ambiguous":
-            return {"status": "needs_clarification", "retryable": True, "message": r["message"],
-                    "candidates": [{"code": c["code"], "name": c["name"], "line": c["line"]} for c in r["candidates"]]}
-        return fail(r["message"], code="asset_not_found")
+            return {"status": "needs_clarification", "retryable": True, "message": r["message"] + (" Say the safety instruction first." if hold else ""),
+                    "candidates": [{"code": c["code"], "name": c["name"], "line": c["line"]} for c in r["candidates"]], **extra}
+        return fail(r["message"] + (" Say the safety instruction first." if hold else ""), code="asset_not_found", **extra)
 
     def report_breakdown(self, asset_code: str, symptoms: str, severity: str = "high") -> dict:
         asset = knowledge.get_asset_by_code(self.s.tenant, asset_code)
+        if self._technician_words():
+            # Only a machine identify_asset singled out from the technician's words, or one they picked after "which
+            # one?" (they have spoken since). Live voice pack at 5 dB: the transcript invented the code "VFD-25" on a
+            # repeat, the model opened a work order on it although identify_asset had returned DLT-04.
+            picked = asset["code"] in {c["code"] for c in self.s.pending_candidates} and \
+                (self.s.last_user_text or "").strip() != (self.s.clarify_mark or "")
+            if asset["code"] not in self.s.identified_codes and not picked:
+                return fail(f"{asset['code']} was not identified from the technician's words. Call identify_asset with what they "
+                            "said, or ask them to confirm the machine, before opening a work order.", code="asset_not_confirmed")
+        hold = self._screen(symptoms)
         res = self.s.gate.open_work_order(self.s.actor, asset_id=asset["id"], symptoms=symptoms, reported_text=self.s.last_user_text,
                                           language=self.s.language, severity=severity, session_id=self.s.id,
-                                          idem_key=f"{self.s.id}:{asset['id']}")
+                                          idem_key=f"{self.s.id}:{asset['id']}", safety_hold=hold)
         wo = res["work_order"]
         self.s.work_order_id = wo["id"]
         self.s.last_symptoms = symptoms
         self.s.pending_candidates = []
+        self.s.report_words, self.s.identified_codes, self.s.clarify_mark = [], set(), None  # the next report starts fresh
         try:
             self.s.store.update("voice_sessions", self.s.id, {"work_order_id": wo["id"]})
         except Exception:
             log.exception("voice session update failed")
         verb = "Existing open work order" if res.get("existing") else "Opened work order"
-        return ok(f"{verb} {wo['number']} for {wo['asset_code']} ({wo['line_name']}). Downtime clock started at {wo['reported_at'][11:16]} UTC.",
-                  work_order_number=wo["number"], state=wo["state"], existing=bool(res.get("existing")))
+        manuals = [d for d in self.s.tenant.list("document_library") if d.get("status") == "ready" and d.get("doc_type") == "manual"
+                   and knowledge.chunk_applies(d, asset)]
+        extra = {"safety": hold} if hold else {}
+        return ok(f"{verb} {wo['number']} for {wo['asset_code']} ({wo['line_name']}). Downtime clock started at {wo['reported_at'][11:16]} UTC."
+                  + (" SAFETY FIRST: say 'safety.must_say_first' before anything else." if hold else ""),
+                  work_order_number=wo["number"], state=wo["state"], existing=bool(res.get("existing")),
+                  oem_manual_on_file=[d["title"] for d in manuals] or None,
+                  **({} if manuals else {"manual_note": f"No OEM manual for {asset.get('make', '')} {asset.get('model', '')} is on file; "
+                                                         "do not quote one. Use the plant SOPs and say the manual is not uploaded."}),
+                  **extra)
 
     def get_maintenance_history(self) -> dict:
         wo = self._need_wo()

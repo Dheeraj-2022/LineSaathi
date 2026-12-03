@@ -152,7 +152,7 @@ async def test_full_noisy_run_with_barge_in(tmp_path, monkeypatch):
     assert not problems
     fakes = {}
 
-    def make_client():
+    def make_client(**_):
         class Ctx:
             async def __aenter__(self_inner):
                 return fakes["live"]

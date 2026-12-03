@@ -76,7 +76,7 @@ def played(out):
 @pytest.fixture
 def rig(store, actor, monkeypatch):
     live = QueueLive()
-    monkeypatch.setattr(gemini, "make_client", lambda: Client(live))
+    monkeypatch.setattr(gemini, "make_client", lambda **_: Client(live))
     session = AgentSession(store=store, actor=actor("usr_ravi"), mode="gemini_live", model="gemini-3.8-live")
     session.start()
     out: list[dict] = []

@@ -8,3 +8,10 @@ backend/data/
 .env
 !.env.example
 *.tmp
+
+# real OEM manuals: the OEMs' copyright, never committed. backend/app/seed/oem_pack.json maps them (by sha256) to assets.
+OEM Manuals/
+
+# floor-noise audio (sources + licences in floor_test/noise/SOURCES.md; BBC clips must not be redistributed)
+floor_test/noise/*
+!floor_test/noise/SOURCES.md

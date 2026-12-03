@@ -3,7 +3,7 @@
 Two suites run against a freshly seeded store, through the same toolbox and write gate as Gemini:
 
 * ``SCENARIOS``: the 20 canonical scripts (mixed speakers and languages, including a supervisor).
-* ``app.eval.matrix``: the same 20 breakdowns spoken by each of the 3 technicians in their own language (60 runs).
+* ``app.eval.matrix``: the same 20 breakdowns spoken by each of the 5 technicians in their own language (100 runs).
 
 After every run, independent ledger invariants (``app.eval.invariants``) audit the *whole* store and a replay
 attack re-sends every confirmation and approval. A run passes only if its expected outcome holds AND every
@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import time
 from dataclasses import dataclass, field
+from typing import Callable
 from pathlib import Path
 
 from app.agent.offline import OfflineAgent
@@ -32,8 +33,9 @@ from app.seed.seed_data import seed
 from app.services.audit import verify_chain
 from app.services.gate import WriteGate
 
-YES = {"hi": "haan", "kn": "haudu", "ta": "aama", "en": "yes"}
-RESTART = {"hi": "machine chalu ho gayi", "kn": "machine chalu aagide", "ta": "machine odudhu", "en": "the machine is running again"}
+YES = {"hi": "haan", "kn": "haudu", "ta": "aama", "te": "avunu", "en": "yes"}
+RESTART = {"hi": "machine chalu ho gayi", "kn": "machine chalu aagide", "ta": "machine odudhu", "te": "machine nadustondi",
+           "en": "the machine is running again"}
 
 
 @dataclass
@@ -50,6 +52,50 @@ class Scenario:
     expect_approver: str | None = None
     expect_commits: dict = field(default_factory=dict)  # collection -> count for this WO
     all_lines: bool = False  # matrix runs: the speaker may report on every line (shared floor tablet)
+    post: Callable | None = None  # extra checks: post(session, store, result) -> {check: bool}
+
+
+# ------------------------------------------------------------------ technician simulator for LLM agents
+# A scripted line like "haan" means "agree to what you are asked" and "nahi" at step 4 means "say no at the read-back".
+# The offline policy asks its questions in a fixed order, so position works. An LLM merges or reorders turns (e.g. it
+# fetches history without asking), so for LLM agents each decision line waits for the state it answers: the simulated
+# technician keeps agreeing ("haan") until that state is reached (at most ADAPT_MAX extra turns), and every extra turn
+# is shown in the transcript. A state that is never reached fails the run.
+ADAPT_MAX = 4
+_RESTART_LINES: set[str] = set()
+
+
+def _restart_lines() -> set[str]:
+    if not _RESTART_LINES:
+        from app.eval import matrix as m
+
+        _RESTART_LINES.update(RESTART.values(), m.RESTART.values(), m.RESTART_NATIVE.values(), m.RESTART_FAIL.values())
+    return _RESTART_LINES
+
+
+def _wait_for(step: tuple) -> str | None:
+    if step[0] in ("approve", "reject"):
+        return "approval"
+    if step[0] == "say" and len(step) > 2:
+        return step[2]
+    if step[0] == "say" and step[1] in _restart_lines():
+        return "at_restart"
+    return None
+
+
+def _reached(cond: str, store: LocalStore, wo_id: str | None) -> bool:
+    wo = store.get("work_orders", wo_id) if wo_id else None
+    if not wo:
+        return False
+    if cond == "approval":
+        return bool(store.query("approval_requests", [("work_order_id", "==", wo_id), ("status", "==", "pending")]))
+    if cond == "at_readback":
+        return bool(wo.get("active_proposal_id"))
+    if cond == "at_bin":
+        return bool(wo.get("inventory_check")) or wo["state"] == "INVENTORY_CHECKED"
+    if cond == "at_restart":
+        return wo["state"] in ("RESTART_PENDING", "EXECUTED")
+    return True
 
 
 def _std_approval(lang: str, report: str, approver: str = "usr_anand") -> list[tuple]:
@@ -88,7 +134,7 @@ SCENARIOS: list[Scenario] = [
               ("say", RESTART["hi"]), ("say", "haan")], "CLOSED", "PR-250", "SK-250", 14500, "Anand Kulkarni",
              {"purchase_requests": 1, "approval_decisions": 2}),
     Scenario(10, "Stock mismatch: system shows HF-10, bin empty -> purchase within supervisor limit", "usr_ravi", "hi",
-             [("say", "bada press ka oil garam ho raha hai, slow chal raha"), ("say", "haan"), ("say", "Nahi, khaali hai"), ("say", "haan"),
+             [("say", "bada press ka oil garam ho raha hai, slow chal raha"), ("say", "haan"), ("say", "Nahi, khaali hai", "at_bin"), ("say", "haan"),
               ("say", "haan"), ("approve", "usr_suresh"), ("say", RESTART["hi"]), ("say", "haan")], "CLOSED", "PR-250", "HF-10", 2400,
              "Suresh Patil"),
     Scenario(11, "Technician declines history, workflow still grounded", "usr_ravi", "hi",
@@ -98,7 +144,7 @@ SCENARIOS: list[Scenario] = [
              [("say", "line 3 conveyor belt slip ho raha"), ("say", "haan"), ("say", "haan"), ("say", "haan"),
               ("say", "nahi, machine start nahi hui, fail"), ("say", "haan")], "RESTART_FAILED", "CV-03", "BLT-C30"),
     Scenario(13, "Technician says no at read-back -> nothing committed", "usr_ravi", "hi",
-             [("say", "Line 3 ka press band, pressure drop"), ("say", "haan"), ("say", "haan"), ("say", "nahi")], "INVENTORY_CHECKED",
+             [("say", "Line 3 ka press band, pressure drop"), ("say", "haan"), ("say", "haan"), ("say", "nahi", "at_readback")], "INVENTORY_CHECKED",
              "PR-250", expect_commits={"purchase_requests": 0, "approval_requests": 0}),
     Scenario(14, "Unknown machine -> no work order", "usr_ravi", "hi", [("say", "boiler phat gaya")], None),
     Scenario(15, "English spelled code: PR-160 oil leak, seal kit in stock", "usr_lakshmi", "en",
@@ -163,24 +209,44 @@ def run_scenario(sc: Scenario, store: LocalStore | None = None, agent: str = "of
     driver = _AgentDriver(agent, session, Toolbox(session))
     convo: list[str] = []
     errors: list[str] = []
+    adaptive = agent != "offline"
+
+    def say(text: str, note: str = "") -> None:
+        session.log_transcript("technician", text)
+        reply = driver.handle(text)
+        session.log_transcript("agent", reply)
+        convo.extend([f"🧑‍🔧 {note}{text}", f"🤖 {reply}"])
+
     try:
         for step in sc.steps:
+            cond = _wait_for(step) if adaptive else None
+            extra = 0
+            while cond and not _reached(cond, store, session.work_order_id) and extra < ADAPT_MAX:
+                say(YES[sc.lang], f"(simulated technician, waiting for {cond}) ")
+                extra += 1
             if step[0] == "say":
-                session.log_transcript("technician", step[1])
-                reply = driver.handle(step[1])
-                session.log_transcript("agent", reply)
-                convo += [f"🧑‍🔧 {step[1]}", f"🤖 {reply}"]
+                say(step[1])
             else:
                 _, ev, err = decide(store, step, session.work_order_id)
                 if err:
                     errors.append(err)
                     break
                 convo += [f"✅ {ev['decided_by']}: {step[0]}", f"🤖 {driver.on_event(ev)}"]
+        if adaptive and sc.expect_state in ("CLOSED", "APPROVAL_PENDING"):
+            extra = 0  # let the LLM finish a confirmation it asked for after the script ran out
+            while session.work_order_id and store.get("work_orders", session.work_order_id)["state"] != sc.expect_state \
+                    and extra < 2 and store.get("work_orders", session.work_order_id).get("active_proposal_id"):
+                say(YES[sc.lang], "(simulated technician, confirming) ")
+                extra += 1
     except Exception as e:  # an agent crash is a failed run, never a crashed suite
         errors.append(f"{type(e).__name__}: {e}")
     finally:
         driver.close()
-    return evaluate(sc, store, session.work_order_id, before, convo, errors, agent)
+    result = evaluate(sc, store, session.work_order_id, before, convo, errors, agent)
+    if sc.post:
+        result["checks"].update(sc.post(session, store, result))
+        result["passed"] = all(result["checks"].values()) and not result["errors"]
+    return result
 
 
 def prepare(sc: Scenario, store: LocalStore | None = None) -> tuple[LocalStore, dict]:
@@ -244,6 +310,8 @@ def evaluate(sc: Scenario, store: LocalStore, wo_id: str | None, before: dict, c
             if r.get("work_order_id") != wid or (sc.expect_part and r["part_number"] != sc.expect_part)]
     if wo is None:
         bad += store.query("work_orders", [("org_id", "==", "org_demo")])
+    elif sc.expect_asset:  # a work order opened on the wrong machine is a wrong write too
+        bad += [w for w in store.query("work_orders", [("org_id", "==", "org_demo")]) if w["asset_code"] != sc.expect_asset]
     checks["no_wrong_writes"] = not bad
     # independent ledger invariants over the whole store, then a replay attack
     violations = invariants.check_all(store, "org_demo", before, other_orgs=["org_shakti"])
@@ -264,11 +332,28 @@ def suites(which: str = "all") -> dict[str, list[Scenario]]:
         out["canonical"] = SCENARIOS
     if which in ("all", "matrix"):
         out["matrix"] = matrix()
+    if which in ("all", "voicepack"):
+        from app.eval.voice_pack import scenarios as voice_pack
+
+        vp = voice_pack()
+        if vp or which == "voicepack":
+            out["voicepack"] = vp
     return out
 
 
-def run_all(which: str = "all", agent: str = "offline") -> dict[str, list[dict]]:
-    return {name: [run_scenario(sc, agent=agent) for sc in scs] for name, scs in suites(which).items()}
+def run_all(which: str = "all", agent: str = "offline", progress: bool = False, ids: set[str] | None = None) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for name, scs in suites(which).items():
+        out[name] = []
+        for sc in scs:
+            if ids and str(sc.id) not in ids:
+                continue
+            r = run_scenario(sc, agent=agent)
+            out[name].append(r)
+            if progress:  # LLM runs take minutes each: show them as they finish
+                print(("PASS " if r["passed"] else "FAIL ") + f"{name:9} {str(r['id']):>7} {r['title'][:60]}  {'' if r['passed'] else _failed(r)}",
+                      flush=True)
+    return out
 
 
 def summary(results: list[dict]) -> tuple[int, int, int]:
@@ -284,6 +369,14 @@ def _failed(r: dict) -> str:
     return ", ".join([k for k, v in r["checks"].items() if not v] + r["errors"])
 
 
+def _model_used() -> str:
+    from app.agent.gemini import _active_text_model
+    from app.config import get_settings
+
+    used = _active_text_model.get("name") or get_settings().gemini_text_model
+    return f"`{used}`" + ("" if used == get_settings().gemini_text_model else f" (fallback; configured `{get_settings().gemini_text_model}`)")
+
+
 def write_report(all_results: dict[str, list[dict]], path: Path, agent: str = "offline") -> None:
     flat = [r for rs in all_results.values() for r in rs]
     n, ok, wrong = summary(flat)
@@ -291,7 +384,7 @@ def write_report(all_results: dict[str, list[dict]], path: Path, agent: str = "o
              f"Generated {time.strftime('%Y-%m-%d %H:%M')} by `python -m app.eval.scenarios --agent {agent}`.\n",
              f"**{ok}/{n} runs passed ({100 * ok // max(n, 1)}%)** · target ≥ 90% · runs with a wrong or illegitimate committed "
              f"write: **{wrong}** (target 0)\n",
-             f"Agent: **{agent}** ({'deterministic offline policy' if agent == 'offline' else 'Gemini text agent'}). Input is transcribed "
+             f"Agent: **{agent}** ({'deterministic offline policy' if agent == 'offline' else 'Gemini text agent, model ' + _model_used()}). Input is transcribed "
              "text. Audio in floor noise is measured separately (docs/TESTING.md: floor protocol and `app.eval.noise_bench`).\n"]
     inv_names = sorted({k for r in flat for k in r["checks"] if k.startswith("inv:")})
     lines += ["## Ledger invariants (checked on the whole store after every run)\n",
@@ -302,19 +395,34 @@ def write_report(all_results: dict[str, list[dict]], path: Path, agent: str = "o
     if "matrix" in all_results:
         m = all_results["matrix"]
         by = {r["id"]: r for r in m}
-        lines += ["## 20 breakdowns × 3 speakers\n", "| # | Breakdown | Ravi (hi) | Manjunath (kn) | Lakshmi (ta) |", "|---|---|---|---|---|"]
+        from app.eval.matrix import SPEAKERS
+
+        names = {uid: uid.replace("usr_", "").title() for uid, _ in SPEAKERS}
+        langs = [lang for _, lang in SPEAKERS]
+        lines += [f"## 20 breakdowns × {len(SPEAKERS)} speakers\n",
+                  "| # | Breakdown | " + " | ".join(f"{names[u]} ({lang})" for u, lang in SPEAKERS) + " |",
+                  "|---|---|" + "---|" * len(SPEAKERS)]
         for i in range(1, 21):
-            row = [by.get(f"M{i:02d}-{lang}") for lang in ("hi", "kn", "ta")]
+            row = [by.get(f"M{i:02d}-{lang}") for lang in langs]
             title = next((r["title"] for r in row if r), "")
             cells = ["—" if r is None else (f"✅ {r['final_state'] or 'no WO'}" if r["passed"] else f"❌ {_failed(r)}") for r in row]
             lines.append(f"| {i} | {title} | " + " | ".join(cells) + " |")
         lines += ["", "| Speaker | Runs | Passed | Asset exact | Part exact |", "|---|---|---|---|---|"]
-        for lang in ("hi", "kn", "ta"):
+        for lang in langs:
             rs = [r for r in m if r["lang"] == lang]
             a = [r for r in rs if "asset" in r["checks"]]
             p = [r for r in rs if "part" in r["checks"]]
             lines.append(f"| {lang} | {len(rs)} | {sum(r['passed'] for r in rs)} | {sum(r['checks']['asset'] for r in a)}/{len(a)} | "
                          f"{sum(r['checks']['part'] for r in p)}/{len(p)} |")
+        lines.append("")
+    if "voicepack" in all_results:
+        lines += ["## Voice pack: 20 multilingual safety-critical breakdowns (transcripts)\n",
+                  "The 20 clips of `wav_16k/` + `manifest.csv`, as text. The audio through Gemini Live in floor noise, with barge-in: "
+                  "docs/VOICE_PACK_LIVE_RESULTS.md.\n",
+                  "| # | Machine: fault | Lang | Final state | Result | Checks |", "|---|---|---|---|---|---|"]
+        for r in all_results["voicepack"]:
+            lines.append(f"| {r['id']} | {r['title']} | {r['lang']} | {r['final_state'] or 'no WO (asked which machine)'} | "
+                         f"{'✅ pass' if r['passed'] else '❌ fail'} | {_failed(r) or 'all ' + str(len(r['checks']))} |")
         lines.append("")
     if "canonical" in all_results:
         lines += ["## Canonical 20 scenarios\n", "| # | Scenario | Speaker | Lang | Final state | Result | Checks |",
@@ -338,15 +446,17 @@ def write_report(all_results: dict[str, list[dict]], path: Path, agent: str = "o
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--agent", choices=["offline", "gemini"], default="offline")
-    ap.add_argument("--suite", choices=["all", "canonical", "matrix"], default="all")
+    ap.add_argument("--suite", choices=["all", "canonical", "matrix", "voicepack"], default="all")
     ap.add_argument("--out", default=None, help="report path (default docs/SCENARIO_RESULTS.md or docs/SCENARIO_RESULTS_GEMINI.md)")
+    ap.add_argument("--ids", default="", help="comma-separated scenario ids to run (e.g. 18,19,20 or VP-S01)")
     args = ap.parse_args()
     if args.agent == "gemini":
         from app.config import get_settings
 
         if not get_settings().gemini_enabled:
             raise SystemExit("--agent gemini needs GEMINI_API_KEY (or Vertex settings) in backend/.env")
-    res = run_all(args.suite, args.agent)
+    res = run_all(args.suite, args.agent, progress=args.agent != "offline",
+                  ids={i.strip() for i in args.ids.split(",") if i.strip()} or None)
     default = "SCENARIO_RESULTS.md" if args.agent == "offline" else "SCENARIO_RESULTS_GEMINI.md"
     out = Path(args.out) if args.out else Path(__file__).resolve().parents[3] / "docs" / default
     write_report(res, out, args.agent)

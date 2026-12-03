@@ -22,6 +22,7 @@ from app.agent.offline import OfflineAgent
 from app.agent.tools import AgentSession, Toolbox
 from app.api.deps import actor_from_token
 from app.config import get_settings
+from app.core import ratelimit
 from app.core.errors import DomainError
 from app.db.store import get_store
 from app.services.events import hub
@@ -96,6 +97,27 @@ async def voice_ws(ws: WebSocket):
     if requested == "text" and settings.gemini_enabled:
         mode, model = "gemini_text", settings.gemini_text_model
 
+    limit_key = f"{actor.org_id}:{actor.user_id}"
+    if mode != "offline":  # only the Gemini paths cost money
+        if not ratelimit.open_sessions.acquire(limit_key, settings.voice_concurrent_sessions):
+            await send({"type": "error", "code": "rate_limited", "retry_after_s": 0,
+                        "message": f"You already have {settings.voice_concurrent_sessions} voice sessions open. Close one and try again."})
+            await ws.close(code=4429)
+            return
+        retry = ratelimit.session_starts.hit(limit_key, settings.voice_sessions_per_hour, 3600)
+        if retry:
+            ratelimit.open_sessions.release(limit_key)
+            await send(ratelimit.limited_message("voice sessions started this hour", retry))
+            await ws.close(code=4429)
+            return
+    try:
+        await _voice_session(ws, actor, store, settings, send, start, mode, model, limit_key)
+    finally:
+        if mode != "offline":
+            ratelimit.open_sessions.release(limit_key)
+
+
+async def _voice_session(ws, actor, store, settings, send, start, mode, model, limit_key):
     wo_id = start.get("work_order_id")
     if wo_id:
         try:
@@ -137,11 +159,23 @@ async def voice_ws(ws: WebSocket):
         except DomainError as e:
             await send({"type": "error", "message": e.message})
 
+    def turn_allowed() -> int | None:
+        """None when this turn may go to Gemini, else seconds to wait."""
+        if mode == "offline":
+            return None
+        return ratelimit.turns.hit(limit_key, settings.voice_turns_per_minute, 60)
+
     try:
         if mode == "gemini_live":
-            await _run_live(ws, session, tools, send, sub, handle_ui, push_workflow)
+            max_s = settings.voice_live_max_minutes * 60 or None
+            try:
+                await asyncio.wait_for(_run_live(ws, session, tools, send, sub, handle_ui, push_workflow, turn_allowed), max_s)
+            except asyncio.TimeoutError:
+                await send({"type": "error", "code": "session_time_limit",
+                            "message": f"Voice sessions end after {settings.voice_live_max_minutes} minutes. Start a new one to continue."})
+                await ws.close(code=4429)
         else:
-            await _run_text(ws, session, tools, send, sub, handle_ui, push_workflow, mode)
+            await _run_text(ws, session, tools, send, sub, handle_ui, push_workflow, mode, turn_allowed)
     except WebSocketDisconnect:
         pass
     except Exception as e:
@@ -152,7 +186,7 @@ async def voice_ws(ws: WebSocket):
         session.end()
 
 
-async def _run_text(ws, session, tools, send, sub, handle_ui, push_workflow, mode):
+async def _run_text(ws, session, tools, send, sub, handle_ui, push_workflow, mode, turn_allowed=lambda: None):
     if mode == "gemini_text":
         from app.agent.gemini import GeminiTextAgent
 
@@ -189,6 +223,10 @@ async def _run_text(ws, session, tools, send, sub, handle_ui, push_workflow, mod
             kind = msg.get("type")
             if kind == "text" and msg.get("text", "").strip():
                 text = msg["text"].strip()
+                retry = turn_allowed()
+                if retry:
+                    await send(ratelimit.limited_message("messages this minute", retry))
+                    continue
                 await asyncio.to_thread(session.log_transcript, "technician", text)
                 await send({"type": "transcript", "role": "technician", "text": text, "final": True})
                 await send({"type": "status", "state": "thinking"})
@@ -213,7 +251,7 @@ async def _run_text(ws, session, tools, send, sub, handle_ui, push_workflow, mod
         ev_task.cancel()
 
 
-async def _run_live(ws, session, tools, send, sub, handle_ui, push_workflow):
+async def _run_live(ws, session, tools, send, sub, handle_ui, push_workflow, turn_allowed=lambda: None):
     from app.agent.gemini import LiveBridge
 
     bridge = LiveBridge(session, tools, send)
@@ -227,9 +265,20 @@ async def _run_live(ws, session, tools, send, sub, handle_ui, push_workflow):
                 await bridge.notify(_event_text(ev))
 
     async def reader():
+        dropping = False  # an utterance over the per-minute limit: its audio never reaches Gemini
         while True:
             msg = await ws.receive_json()
-            if msg.get("type") in ("ui_confirm", "ui_cancel"):
+            kind = msg.get("type")
+            if kind == "activity_start":
+                retry = turn_allowed()
+                if retry:
+                    dropping = True
+                    await send(ratelimit.limited_message("voice messages this minute", retry))
+                    continue
+            if dropping and kind in ("audio", "activity_end"):
+                dropping = kind != "activity_end"
+                continue
+            if kind in ("ui_confirm", "ui_cancel"):
                 async def speak(summary):
                     await bridge.notify(f"Technician used the app button. Result: {summary['message']}")
                 await handle_ui(msg, speak)

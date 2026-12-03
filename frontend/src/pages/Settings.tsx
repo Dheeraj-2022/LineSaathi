@@ -11,7 +11,7 @@ interface Org { id: string; name: string; settings: { role_limits: Record<string
 interface Integration { id: string; kind: string; label: string; mode: string; enabled: boolean }
 interface SystemStatus {
   store_backend: string;
-  gemini: { enabled: boolean; live_model: string; text_model: string; via: string; verification: { live_model_available?: boolean | null; error?: string } };
+  gemini: { enabled: boolean; live_model: string; text_model: string; via: string; verification: { live_model_available?: boolean | null; text_model_available?: boolean | null; text_model_in_use?: string | null; error?: string } };
   voice_modes: string[];
   google_chat: boolean;
   bigquery_audit: boolean;
@@ -68,7 +68,7 @@ export function Settings() {
             <ul className="space-y-2.5 text-sm">
               <Status ok={sys.data.store_backend === "firestore"} label="Database" value={sys.data.store_backend === "firestore" ? "Google Cloud Firestore" : "Local document store (dev fallback — set STORE_BACKEND=firestore)"} />
               <Status ok={sys.data.gemini.enabled} label="Voice agent" value={sys.data.gemini.enabled
-                ? `Gemini via ${sys.data.gemini.via}: ${sys.data.gemini.live_model} (live) · ${sys.data.gemini.text_model} (text)${sys.data.gemini.verification.live_model_available === false ? " — model not listed for this key!" : ""}`
+                ? `Gemini via ${sys.data.gemini.via}: ${sys.data.gemini.live_model} (live) · ${sys.data.gemini.text_model} (text)${sys.data.gemini.verification.text_model_in_use && sys.data.gemini.verification.text_model_in_use !== sys.data.gemini.text_model ? ` → using fallback ${sys.data.gemini.verification.text_model_in_use}` : ""}${sys.data.gemini.verification.live_model_available === false ? " — Live model failed to connect for this key!" : ""}${sys.data.gemini.verification.text_model_available === false ? " — text model failed for this key!" : ""}`
                 : "Offline agent + browser speech (set GEMINI_API_KEY to enable Gemini Live)"} />
               <Status ok={sys.data.google_chat} label="Google Chat approval cards" value={sys.data.google_chat ? "Webhook configured" : "Not configured — approvals appear in-app"} />
               <Status ok={sys.data.bigquery_audit} label="BigQuery audit mirror" value={sys.data.bigquery_audit ? "Configured" : "Not configured — audit is in Firestore/local + Cloud Logging"} />

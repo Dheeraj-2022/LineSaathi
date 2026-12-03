@@ -79,7 +79,7 @@ class FakeClient:
 async def test_live_bridge_round_trip(store, actor, monkeypatch):
     live = FakeLive()
     client = FakeClient(live)
-    monkeypatch.setattr(gemini, "make_client", lambda: client)
+    monkeypatch.setattr(gemini, "make_client", lambda **_: client)
     session = AgentSession(store=store, actor=actor("usr_ravi"), mode="gemini_live", model="gemini-3.8-live")
     session.start()
     out: list[dict] = []

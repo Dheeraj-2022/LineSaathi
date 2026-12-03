@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import re
 import time
 from typing import Any, Awaitable, Callable
 
@@ -25,37 +26,148 @@ log = logging.getLogger("linesaathi.gemini")
 Send = Callable[[dict], Awaitable[None]]
 
 
-def make_client():
+def make_client(live: bool = False):
     from google import genai
 
     s = get_settings()
     if s.gemini_use_vertex:
-        # Gemini Enterprise Agent Platform (Vertex) - auth via the Cloud Run service account (ADC)
-        return genai.Client(enterprise=True, project=s.gcp_project, location=s.gcp_location)
-    return genai.Client(api_key=s.gemini_api_key, http_options={"api_version": "v1beta"})
+        # Gemini Enterprise Agent Platform (Vertex) - auth via the Cloud Run service account (ADC).
+        # Text and Live models are served from different locations (see config.gemini_live_location).
+        location = (s.gemini_live_location or s.gcp_location) if live else s.gcp_location
+        return genai.Client(enterprise=True, project=s.gcp_project, location=location)
+    return genai.Client(api_key=(s.gemini_api_key or "").strip(), http_options={"api_version": "v1beta"})
+
+
+# ------------------------------------------------------------------ resilient text generation
+TRANSIENT = {429, 500, 503, 504}
+MAX_RETRY_WAIT_S = 90.0
+_active_text_model: dict[str, str] = {}  # process-wide: the first text model that actually answered
+
+
+def _error_code(e: Exception) -> int | None:
+    code = getattr(e, "code", None) or getattr(e, "status_code", None)
+    try:
+        return int(code) if code is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_network_error(e: Exception) -> bool:
+    """A dropped connection, DNS failure or timeout (seen 3 Dec 2026: getaddrinfo failed, connection reset by peer,
+    oauth2.googleapis.com unreachable). Like a 503, it should be retried, not end the technician's conversation."""
+    if isinstance(e, (ConnectionError, TimeoutError, OSError)):
+        return True
+    names = {t.__name__ for t in type(e).__mro__}
+    return bool(names & {"ConnectError", "ReadError", "WriteError", "RemoteProtocolError", "TransportError", "TimeoutException",
+                         "ConnectTimeout", "ReadTimeout", "ConnectionError"})
+
+
+def _retry_after(e: Exception, attempt: int) -> float:
+    """Server-suggested delay ("Please retry in 41.2s" / RetryInfo.retryDelay), else exponential backoff."""
+    import re
+
+    m = re.search(r"retry in ([\d.]+)\s*(ms|s)\b", str(e), re.IGNORECASE) or re.search(r"retryDelay['\"]?:\s*['\"]([\d.]+)(s)", str(e))
+    if m:
+        v = float(m.group(1)) / (1000 if m.group(2).lower() == "ms" else 1)
+        return min(MAX_RETRY_WAIT_S, max(0.5, v + 0.5))
+    return min(MAX_RETRY_WAIT_S, 2.0 * 2 ** attempt)
+
+
+class _Pacer:
+    """Client-side request pacing (GEMINI_TEXT_RPM) so a free-tier key is not hammered into 429s."""
+
+    def __init__(self):
+        self._next = 0.0
+        self._lock: asyncio.Lock | None = None
+
+    async def wait(self, rpm: int | None) -> None:
+        if not rpm:
+            return
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            delay = self._next - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._next = max(time.monotonic(), self._next) + 60.0 / rpm
+
+
+_pacer = _Pacer()
+
+
+async def generate(client, contents, config, *, attempts: int = 6):
+    """generate_content with pacing, retries on 429/5xx (honouring the server's delay) and fallback models on 404.
+
+    The configured model can be retired for new keys (seen: gemini-2.5-flash -> 404 NOT_FOUND), and a free-tier
+    key returns 429 at 15 requests/minute. Neither may end a technician's conversation.
+    """
+    s = get_settings()
+    models = s.text_models
+    start = _active_text_model.get("name")
+    if start in models:
+        models = [start] + [m for m in models if m != start]
+    last: Exception | None = None
+    for model in models:
+        for attempt in range(attempts):
+            await _pacer.wait(s.gemini_text_rpm)
+            try:
+                resp = await client.aio.models.generate_content(model=model, contents=contents, config=config)
+                if _active_text_model.get("name") != model:
+                    if model != s.gemini_text_model:
+                        log.warning("Gemini text model %s unavailable; using fallback %s", s.gemini_text_model, model)
+                    _active_text_model["name"] = model
+                return resp
+            except Exception as e:  # noqa: BLE001 - classified below
+                last = e
+                code = _error_code(e)
+                if code == 404:
+                    break  # retired / unknown for this key: next fallback model
+                if code == 429 and re.search(r"per ?day|PerDay|daily", str(e), re.IGNORECASE):
+                    log.warning("Gemini daily quota exhausted on %s; trying the next model", model)
+                    break  # a daily cap will not clear by waiting; quotas are per model, so the next one may answer
+                if (code in TRANSIENT or _is_network_error(e)) and attempt < attempts - 1:
+                    wait = _retry_after(e, attempt)
+                    log.warning("Gemini %s on %s; retrying in %.1fs", code or type(e).__name__, model, wait)
+                    await asyncio.sleep(wait)
+                    continue
+                raise
+    raise last or RuntimeError("no Gemini text model configured")
 
 
 _model_check: dict[str, Any] = {}
 
 
 async def verify_models() -> dict:
-    """Confirm the configured model IDs exist for this key/project (cached)."""
+    """Check the configured models with real calls (cached).
+
+    models.list() is not a reliable signal: Live models may be unlisted yet connect, and retired text models
+    stay listed but return 404. So the text model is probed with a 1-token request (walking the fallbacks) and
+    the Live model with a connect.
+    """
     s = get_settings()
     if not s.gemini_enabled:
         return {"enabled": False}
     if _model_check:
         return _model_check
+    from google.genai import types
+
+    client = make_client()
+    out: dict[str, Any] = {"enabled": True, "live_model": s.gemini_live_model, "text_model": s.gemini_text_model}
     try:
-        client = make_client()
-        names = set()
-        pager = await client.aio.models.list()
-        async for m in pager:
-            names.add((m.name or "").split("/")[-1])
-        _model_check.update(enabled=True, live_model=s.gemini_live_model, live_model_available=s.gemini_live_model in names,
-                            text_model=s.gemini_text_model, text_model_available=s.gemini_text_model in names)
-    except Exception as e:
-        log.exception("Gemini model verification failed")
-        _model_check.update(enabled=True, error=str(e), live_model=s.gemini_live_model, live_model_available=None)
+        await generate(client, "ok", types.GenerateContentConfig(max_output_tokens=1), attempts=2)
+        out.update(text_model_available=True, text_model_in_use=_active_text_model.get("name"))
+    except Exception as e:  # noqa: BLE001
+        log.exception("Gemini text model check failed")
+        out.update(text_model_available=False, text_error=str(e)[:300])
+    try:
+        async with make_client(live=True).aio.live.connect(model=s.gemini_live_model,
+                                           config=types.LiveConnectConfig(response_modalities=[types.Modality.AUDIO])):
+            pass
+        out["live_model_available"] = True
+    except Exception as e:  # noqa: BLE001
+        log.exception("Gemini Live model check failed")
+        out.update(live_model_available=False, error=str(e)[:300])
+    _model_check.update(out)
     return _model_check
 
 
@@ -119,7 +231,7 @@ class LiveBridge:
         return types.LiveConnectConfig(**cfg)
 
     async def run(self) -> None:
-        client = make_client()
+        client = make_client(live=True)
         model = get_settings().gemini_live_model
         async with client.aio.live.connect(model=model, config=self._config()) as live:
             self._live = live
@@ -256,9 +368,11 @@ class GeminiTextAgent:
             tools=[types.Tool(function_declarations=gemini_text_declarations())],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True), temperature=0.3)
         for _ in range(8):
-            resp = await self.client.aio.models.generate_content(model=get_settings().gemini_text_model, contents=self.history, config=cfg)
+            resp = await generate(self.client, self.history, cfg)
             cand = resp.candidates[0] if resp.candidates else None
-            if not cand or not cand.content:
+            if not cand or not cand.content or not cand.content.parts:
+                # Never keep an empty model turn: Vertex rejects the next request with 400 "must include at least one
+                # parts field" (seen 3 Dec 2026, matrix M04-hi), which would end the conversation.
                 return "Gemini returned no answer; please repeat."
             self.history.append(cand.content)
             calls = [p.function_call for p in cand.content.parts or [] if p.function_call]

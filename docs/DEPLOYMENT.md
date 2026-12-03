@@ -8,7 +8,7 @@
 - **IAM**: a dedicated service account with `datastore.user`, `secretmanager.secretAccessor`, `aiplatform.user`, `logging.logWriter` and optionally `bigquery.dataEditor`.
 - **Gemini**: via Vertex / Gemini Enterprise Agent Platform with the service account (`GEMINI_USE_VERTEX=true`), or via a Gemini API key.
   Verify the model IDs for your project and region. `gemini-3.8-live` was listed as GA on both endpoints when this was built (Nov 2026).
-  Live API availability by region varies; the deploy script uses `GCP_LOCATION=us-central1` for model calls.
+  Model availability differs by Vertex location (checked 3 Dec 2026): the text models answer only in `global`, while `gemini-3.8-live` connects only in regional endpoints (`us-central1`, `asia-south1`). The deploy script therefore sets `GCP_LOCATION=global` for text calls and `GEMINI_LIVE_LOCATION=asia-south1` (Mumbai) for the Live API.
 - **Cloud Logging**: every audit event is also written as a structured JSON log line (`logName: linesaathi-audit`).
 - **BigQuery** (optional): set `BIGQUERY_AUDIT_TABLE=project.dataset.audit_events` to mirror audit events for KPI queries.
 - **Google Chat** (optional): set `GOOGLE_CHAT_WEBHOOK_URL` to post approval cards. The card links to the in-app approval page, because decisions must come from a signed-in user so the limit can be enforced.
@@ -52,3 +52,17 @@ See `backend/.env.example`. The key ones are `ENV`, `JWT_SECRET`, `STORE_BACKEND
 - Gemini Live sessions are limited to about 15 minutes of audio. Context-window compression is enabled. For longer sessions, add
   `session_resumption` handles in `LiveBridge`. The client already shows a reconnect prompt on `go_away`.
 - Cloud Run request timeout is set to 3600 s for long-lived WebSockets.
+
+## Rate limits (Gemini spend guard)
+
+Gemini is only reached through `/ws/voice`, and only in the Gemini modes (the offline agent is never limited). Per user, per Cloud Run instance:
+
+| Setting | Default | What happens at the limit |
+|---|---|---|
+| `VOICE_SESSIONS_PER_HOUR` | 30 | new session refused (`error` with `code: rate_limited`, socket closed with 4429) |
+| `VOICE_CONCURRENT_SESSIONS` | 2 | new session refused until one is closed |
+| `VOICE_TURNS_PER_MINUTE` | 20 | the message or push-to-talk utterance is refused; its audio never reaches Gemini |
+| `VOICE_LIVE_MAX_MINUTES` | 30 | the Live session is ended (`code: session_time_limit`) |
+| `GEMINI_TEXT_RPM` | 60 (deploy script) | text calls are paced process-wide (they wait instead of failing) |
+
+`0` turns a limit off. The counters live in memory, so with several instances the limits apply per instance.

@@ -1,0 +1,77 @@
+{
+  "about": "Real Indian OEM manuals supplied for the pilot plant (folder 'OEM Manuals/', not committed: the PDFs are the OEMs' copyright). Each entry maps one file, identified by sha256, to the plant asset it documents. Page numbers in citations are PDF page indices.",
+  "documents": [
+    {
+      "file": "User-Manual-BL61-IM-015-0BL6-GEN-Ver.00-10.09.2026.pdf",
+      "sha256": "a6e0696e1d72b3611a8596d3014e74428db6ba604ea58e9f32bdecd02c788017",
+      "title": "Bharat Bijlee BL61 Series AC VFD User Manual",
+      "kind": "oem_manual", "make": "Bharat Bijlee", "model": "BL61", "revision": "IM-015 Ver.00 (10.09.2026)",
+      "asset_codes": ["VFD-25"]
+    },
+    {
+      "file": "User-Manual-BL60-IM-014-0BL6-GEN-Ver.00-01.07.2026.pdf",
+      "also_supplied_as": ["Bharat Bijlee.pdf"],
+      "sha256": "29d442291cf27b2d181735ed4069507ef7acbc56772a4d70f0310db3183f0a52",
+      "title": "Bharat Bijlee BL60 AC VFD User Manual",
+      "kind": "oem_manual", "make": "Bharat Bijlee", "model": "BL60", "revision": "IM-014 Ver.00 (01.07.2026)",
+      "asset_codes": ["VFD-10"]
+    },
+    {
+      "file": "vfd-cx2000-manual.pdf",
+      "sha256": "582652c470f6ac19df51d09f6b123b4ba1cf6a4e687ff15b6bf83723bef92157",
+      "title": "L&T Cx2000 AC Drive User Manual (0.1-11 kW)",
+      "kind": "oem_manual", "make": "L&T", "model": "CX2000", "revision": "",
+      "asset_codes": ["VFD-03"]
+    },
+    {
+      "file": "vfd-sx2000-manual.pdf",
+      "sha256": "8d9b1f2a35bfffde8f24f342b8e0544649318f5ca445d0f69f1ca02b3b225039",
+      "title": "L&T LTVF-Sx2000 AC Drive Operation Manual (30-90 kW)",
+      "kind": "oem_manual", "make": "L&T", "model": "SX2000", "revision": "",
+      "asset_codes": ["VFD-16"]
+    },
+    {
+      "file": "emotron-vsx-vsm-vsr-vse-vss-user-manual-.en_.pdf",
+      "sha256": "fc70b3e546d5f98b04ceae8e4ebb20412b8f175ff9d3acba3252f8a31ac49fb7",
+      "title": "CG Emotron VS Series AC Drive User Manual",
+      "kind": "oem_manual", "make": "CG Emotron", "model": "VS", "revision": "",
+      "asset_codes": ["VFD-12"]
+    },
+    {
+      "file": "omega-acb-user-manual.pdf",
+      "also_supplied_as": ["omega-acb-user-manual (1).pdf"],
+      "sha256": "9a6d4b4905e14cf249bd9e03cef6266e6f170354041a211104baa9b1b42d2eec",
+      "title": "L&T U-Power Omega Air Circuit Breaker User Manual",
+      "kind": "oem_manual", "make": "L&T", "model": "U-Power Omega", "revision": "",
+      "asset_codes": ["ACB-01"]
+    },
+    {
+      "file": "MINI-28S40S50S-Mini-Range-Pump-Manual-BookGold-.pdf",
+      "sha256": "964c40021e0ea4f8b3c596790af08342e43b898831bb8602765d45e66aa94fd4",
+      "title": "Kirloskar Mini Range Pump Installation, Operation and Maintenance Manual",
+      "kind": "oem_manual", "make": "Kirloskar", "model": "Mini 40S", "revision": "",
+      "asset_codes": ["PMP-01"],
+      "note": "The troubleshooting table (p. 11) is an image; only the text pages are searchable."
+    },
+    {
+      "file": "LMW-MTD-LL-20-Series-2026.pdf",
+      "sha256": "0ecb65f5fed0de7bf4f9f5ccd4927d357678cf6cfb763af125c85e78ab78f3ac",
+      "title": "LMW LL 20 Series Turning & Turnmill Centre (product brochure 2026)",
+      "kind": "oem_brochure", "make": "LMW", "model": "LL 20", "revision": "2026",
+      "asset_codes": ["CNC-07"],
+      "note": "A specification brochure, not a maintenance manual: it has no troubleshooting content."
+    }
+  ],
+  "not_ingested": [
+    {
+      "file": "MHS-Handout.pdf",
+      "sha256": "f8946bec4a612fd115e2f779d956c4c29a9006a4399e681ae2a57fe85a9e7c4f",
+      "reason": "No text layer: a 4-page marketing leaflet ('Hi-Speed Leaflet Aug'15', CorelDRAW, text converted to curves). Needs OCR, and it is not a maintenance manual."
+    },
+    {
+      "file": "T-Facts-Special-Features-Custom-Screen-24V-DC-M-G-Codes.pdf",
+      "sha256": "66b5acfc6a12d7d041f53bf9f07c7202bb5b1de0c20a56b06143fb04065f4d57",
+      "reason": "No text layer (image-only PDF). Needs OCR (e.g. ocrmypdf or Document AI) before upload; it is also not mapped to a plant asset."
+    }
+  ]
+}
