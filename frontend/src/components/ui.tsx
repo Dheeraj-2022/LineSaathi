@@ -326,7 +326,8 @@ export function Segmented<T extends string | number>({ options, value, onChange,
 /** Underline tabs inside a card. */
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { value: T; label: ReactNode; count?: number }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-slate-100 px-2 scrollbar-thin sm:px-4">
+    // wraps instead of scrolling: in a narrow column a scrolled-off tab is easy to miss
+    <div role="tablist" className="flex flex-wrap gap-x-1 border-b border-slate-100 px-2 sm:px-4">
       {tabs.map((t) => (
         <button key={t.value} type="button" role="tab" aria-selected={value === t.value} onClick={() => onChange(t.value)}
           className={cx("relative inline-flex shrink-0 items-center gap-1.5 px-2.5 py-3 text-[13px] font-medium transition-colors",

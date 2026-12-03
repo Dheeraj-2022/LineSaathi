@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     firestore_project: str | None = None
     firestore_database: str = "(default)"
     seed_on_startup: bool = True
+    # The sign-in page lists the seeded demo accounts (and their shared password) only when this is true.
+    # Keep it on for a demo deployment; set SHOW_DEMO_LOGINS=false for a real plant.
+    show_demo_logins: bool = True
 
     # --- Gemini -------------------------------------------------------------
     # Verified with a real key on 2 Dec 2026: gemini-3.8-live connects over the Live API (v1beta) although

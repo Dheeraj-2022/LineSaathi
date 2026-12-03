@@ -6,7 +6,9 @@ export type LangCode = "hi" | "en" | "kn" | "ta" | "te";
 const HINGLISH = new Set(["ka", "ke", "ki", "hai", "ho", "gaya", "gayi", "nahi", "haan", "kya", "band", "jaisa", "bhi", "raha", "rahi", "mein",
   "hua", "karo", "kar", "wala", "bada", "theek", "chalu", "mahine", "pichhle", "khaali", "ji"]);
 const KANNADA = new Set(["ide", "illa", "aagide", "haudu", "dodda", "beku", "beda", "nintide", "nintu", "sari", "hoda", "tingalu", "haage"]);
-const TAMIL = new Set(["irukku", "illai", "aama", "aam", "periya", "pochu", "aachu", "ninnuduchu", "vendaam", "odudhu", "maasam", "maadhiri", "pona"]);
+const TAMIL = new Set(["irukku", "illai", "aama", "aam", "periya", "pochu", "aachu", "ninnuduchu", "vendaam", "odudhu", "maasam", "maadhiri", "pona",
+  "iruku", "vanthiruchu", "vandhuduchu", "vandhurukku", "pannanum", "panrathu", "pannunga", "pannu", "enna", "entha",
+  "romba", "aagala", "theriyala", "nikkudhu", "nikkuthu", "aayiduchu", "sollunga", "paarunga", "thavira"]);
 const TELUGU = new Set(["undi", "ledu", "avunu", "pedda", "aagipoyindi", "aagindi", "ayyindi", "avutondi", "poyina", "nela", "laaga", "laage",
   "vaddu", "kaadu", "sare", "nadustondi", "nadustundi", "lo"]);
 

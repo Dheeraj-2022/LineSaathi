@@ -11,16 +11,19 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app.api import auth, routes, voice
 from app.config import get_settings
+from app.core import logredact
 from app.core.errors import DomainError
 from app.db.store import AppendOnlyViolation, get_store
 from app.services.events import hub
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("linesaathi")
+logredact.install()  # WebSocket URLs carry ?token=: never log it
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logredact.install()  # again, in case the server reconfigured its loggers after import
     hub.bind_loop(asyncio.get_running_loop())
     s = get_settings()
     if s.env == "production" and (s.jwt_secret.startswith("dev-only") or len(s.jwt_secret) < 32):
@@ -73,7 +76,8 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["system"])
     def health():
-        return {"status": "ok", "store": get_store().backend_name}
+        # demo_logins: whether the sign-in page may list the demo accounts (SHOW_DEMO_LOGINS); off for a real plant
+        return {"status": "ok", "store": get_store().backend_name, "demo_logins": get_settings().show_demo_logins}
 
     app.include_router(auth.router)
     app.include_router(routes.router)

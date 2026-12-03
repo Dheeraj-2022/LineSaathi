@@ -87,7 +87,10 @@ TELUGU_DIGITS = str.maketrans("౦౧౨౩౪౫౬౭౮౯", "0123456789")
 HINGLISH_MARKERS = {"ka", "ke", "ki", "hai", "ho", "gaya", "gayi", "nahi", "haan", "kya", "band", "jaisa", "bhi", "raha",
                     "rahi", "mein", "hua", "karo", "kar", "wala", "bada", "theek", "chalu", "mahine", "pichhle", "khaali", "ji"}
 KANNADA_MARKERS = {"ide", "illa", "aagide", "haudu", "dodda", "beku", "beda", "nintide", "nintu", "sari", "hoda", "tingalu", "haage"}
-TAMIL_MARKERS = {"irukku", "illai", "aama", "aam", "periya", "pochu", "aachu", "ninnuduchu", "vendaam", "odudhu", "maasam", "maadhiri", "pona"}
+TAMIL_MARKERS = {"irukku", "illai", "aama", "aam", "periya", "pochu", "aachu", "ninnuduchu", "vendaam", "odudhu", "maasam", "maadhiri", "pona",
+                 # romanised Tamil from Gemini Live transcripts (3 Dec 2026, S14: "...alarm vanthiruchu ... check pannanum?")
+                 "iruku", "vanthiruchu", "vandhuduchu", "vandhurukku", "pannanum", "panrathu", "pannunga", "pannu", "enna", "entha",
+                 "romba", "aagala", "theriyala", "nikkudhu", "nikkuthu", "aayiduchu", "sollunga", "paarunga", "thavira"}
 TELUGU_MARKERS = {"undi", "ledu", "avunu", "pedda", "aagipoyindi", "aagindi", "ayyindi", "avutondi", "poyina", "nela", "laaga",
                   "laage", "vaddu", "kaadu", "sare", "nadustondi", "nadustundi", "lo"}
 

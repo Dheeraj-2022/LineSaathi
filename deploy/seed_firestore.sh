@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Seed the demo plant into Firestore once, from Cloud Shell (or any machine with ADC for the project).
 # Seeding is skipped if the store already has an organisation. Optionally also loads the real OEM manuals
-# (gitignored, so upload the "OEM Manuals" folder to Cloud Shell first and pass its path).
-# Usage:  PROJECT_ID=my-project bash deploy/seed_firestore.sh ["$HOME/OEM Manuals"]
+# (the repository's "OEM Manuals" folder; pass its path).
+# Usage:  PROJECT_ID=my-project bash deploy/seed_firestore.sh ["$PWD/OEM Manuals"]
 set -euo pipefail
 
 : "${PROJECT_ID:?set PROJECT_ID}"

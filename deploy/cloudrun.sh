@@ -41,7 +41,7 @@ gcloud secrets describe linesaathi-jwt >/dev/null 2>&1 || \
 
 gcloud run deploy "$SERVICE" --source . --region "$REGION" --service-account "$SA" \
   --allow-unauthenticated --timeout 3600 --session-affinity --min-instances "$MIN_INSTANCES" --max-instances 1 \
-  --set-env-vars "ENV=production,STORE_BACKEND=firestore,FIRESTORE_PROJECT=${PROJECT_ID},GEMINI_USE_VERTEX=true,GCP_PROJECT=${PROJECT_ID},GCP_LOCATION=global,GEMINI_LIVE_LOCATION=asia-south1,GEMINI_LIVE_MODEL=gemini-3.8-live,GEMINI_TEXT_RPM=60,SEED_ON_STARTUP=false" \
+  --set-env-vars "ENV=production,STORE_BACKEND=firestore,FIRESTORE_PROJECT=${PROJECT_ID},GEMINI_USE_VERTEX=true,GCP_PROJECT=${PROJECT_ID},GCP_LOCATION=global,GEMINI_LIVE_LOCATION=asia-south1,GEMINI_LIVE_MODEL=gemini-3.8-live,GEMINI_TEXT_RPM=60,SEED_ON_STARTUP=false,SHOW_DEMO_LOGINS=${SHOW_DEMO_LOGINS:-true}" \
   --set-secrets "JWT_SECRET=linesaathi-jwt:latest"
 # --max-instances 1: the approval->voice event hub is in-process for the MVP (see docs/DEPLOYMENT.md to scale out with Pub/Sub).
 

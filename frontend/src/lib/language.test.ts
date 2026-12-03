@@ -18,6 +18,8 @@ const PARITY: [string, string][] = [
   ["Yes", "en"],
   ["लाइन 3 का प्रेस बंद है", "hi"],
   ["dodda press nintide, sari", "kn"],
+  // Gemini Live transcript of voice-pack clip S14 (Tamil speaker), 3 Dec 2026: was labelled English
+  ["Delta VFD-V la OL2 motor overload alarm vanthiruchu. Load check panrathu thavira vera entha parameter check pannanum?", "ta"],
 ];
 
 describe("detectLanguage", () => {

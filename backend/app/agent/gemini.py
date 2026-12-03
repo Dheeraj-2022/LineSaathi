@@ -274,6 +274,10 @@ class LiveBridge:
                     if d.exception():
                         raise d.exception()
             finally:
+                # also when run() itself is cancelled (the browser left): no uplink/downlink task may outlive the session
+                for t in tasks:
+                    if not t.done():
+                        t.cancel()
                 for t in list(self._tool_tasks):
                     t.cancel()
                 try:

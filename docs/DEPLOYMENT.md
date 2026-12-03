@@ -27,9 +27,12 @@ bash deploy/seed_firestore.sh                  # first deploy only: demo plant +
 - `MIN_INSTANCES=0 bash deploy/cloudrun.sh` avoids paying for an idle instance, at the cost of a cold start on the first request.
 - The Firestore indexes build in the background for a few minutes. Until they are `READY`, list pages can fail with
   `FAILED_PRECONDITION`. Check them with `gcloud firestore indexes composite list`.
-- The real OEM manuals are not in git, so the container does not have them. To load them into Firestore, upload the
-  `OEM Manuals` folder to Cloud Shell (for example, as a zip) and run `bash deploy/seed_firestore.sh "$HOME/OEM Manuals"`.
-  Without them, the Documents page has only the demo SOPs, and manuals can still be uploaded in the app.
+- The real OEM manuals are in the repository's `OEM Manuals` folder but not in the container image. To load them into
+  Firestore, run `bash deploy/seed_firestore.sh "$PWD/OEM Manuals"` from the clone. Without them, the Documents page has
+  only the demo SOPs, and manuals can still be uploaded in the app.
+- The sign-in page lists the demo accounts and their shared password. For a real plant, deploy with
+  `SHOW_DEMO_LOGINS=false bash deploy/cloudrun.sh` (and do not run the demo seed).
+- WebSocket URLs carry the sign-in token (`?token=`); the server redacts it from its logs.
 - Redeploy after a `git pull` with `bash deploy/cloudrun.sh`. Every step is idempotent.
 
 ## Local production-like run (Firestore emulator)

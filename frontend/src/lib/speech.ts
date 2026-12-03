@@ -74,6 +74,8 @@ export class Recognizer {
   }
 }
 
+let speechGeneration = 0;
+
 export function speak(text: string, lang: string, onEnd?: () => void): void {
   if (!("speechSynthesis" in window)) {
     onEnd?.();
@@ -85,9 +87,33 @@ export function speak(text: string, lang: string, onEnd?: () => void): void {
   const voice = window.speechSynthesis.getVoices().find((v) => v.lang === lang) ?? window.speechSynthesis.getVoices().find((v) => v.lang.startsWith(lang.slice(0, 2)));
   if (voice) u.voice = voice;
   u.rate = 1.02;
-  u.onend = () => onEnd?.();
-  u.onerror = () => onEnd?.();
+  // Some engines never fire onend (Chrome drops it on long utterances, and when no audio output exists), which would
+  // leave the page "speaking" forever. Watch the engine as well, with a ceiling from the text length.
+  const gen = ++speechGeneration;
+  // declared before speak(): an engine without voices fires onerror synchronously inside speak()
+  let poll: number | undefined;
+  let ceiling: number | undefined;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    window.clearInterval(poll);
+    window.clearTimeout(ceiling);
+    if (gen === speechGeneration) onEnd?.(); // an utterance replaced by a newer one does not end the newer one
+  };
+  u.onend = finish;
+  u.onerror = finish;
   window.speechSynthesis.speak(u);
+  if (finished) return;
+  poll = window.setInterval(() => {
+    if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) finish();
+  }, 750);
+  ceiling = window.setTimeout(finish, speechCeilingMs(text));
+}
+
+/** Upper bound for speaking `text` aloud: generous (about 8 characters a second) plus a fixed margin. */
+export function speechCeilingMs(text: string): number {
+  return 4000 + Math.ceil(text.length / 8) * 1000;
 }
 
 export function stopSpeaking(): void {

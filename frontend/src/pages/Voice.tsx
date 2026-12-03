@@ -130,9 +130,8 @@ export function Voice() {
           addLine(role, m.text as string, !!m.final);
           if (role === "agent" && m.final && modeRef.current !== "gemini_live") {
             setStatus("speaking");
-            speak(m.text as string, speechLang(langRef.current), () => {
-              if (statusRef.current === "speaking") setStatus("idle");
-            });
+            // functional update: the end can come before "speaking" is even rendered (no voice for the language)
+            speak(m.text as string, speechLang(langRef.current), () => setStatus((s) => (s === "speaking" ? "idle" : s)));
           }
           break;
         }

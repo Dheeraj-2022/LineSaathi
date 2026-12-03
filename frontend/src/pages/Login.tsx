@@ -5,6 +5,7 @@ import { Logo, LogoMark } from "../components/brand";
 import { Avatar, Button, ErrorBox, Field, inputCls } from "../components/ui";
 import { ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useApi } from "../lib/hooks";
 
 const DEMO = [
   { email: "ravi@demo.linesaathi.in", who: "Ravi Kumar", role: "Technician · Line 3", note: "Report a breakdown by voice" },
@@ -62,6 +63,9 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // The demo accounts are listed only when the backend says this deployment is a demo (SHOW_DEMO_LOGINS).
+  const health = useApi<{ demo_logins?: boolean }>("/api/health");
+  const showDemo = health.data?.demo_logins === true;
 
   const submit = async (e: FormEvent | null, em = email, pw = password) => {
     e?.preventDefault();
@@ -90,7 +94,7 @@ export function Login() {
         </form>
         <p className="mt-4 text-center text-sm text-slate-500">New plant? <Link to="/register" className="font-medium text-brand-700 hover:underline">Register your organisation</Link></p>
 
-        <div className="mt-10">
+        {showDemo && <div className="mt-10 animate-fade-up">
           <div className="mb-3 flex items-center gap-3">
             <span className="h-px flex-1 bg-slate-200" />
             <p className="text-xs font-medium text-slate-500">Demo accounts · password LineSaathi@2026</p>
@@ -111,7 +115,7 @@ export function Login() {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
     </Shell>
   );
