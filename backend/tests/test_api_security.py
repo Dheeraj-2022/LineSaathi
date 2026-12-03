@@ -48,7 +48,10 @@ def test_role_based_access(client, login):
                        headers=sup).status_code == 403
     assert client.get("/api/approvals", headers=tech).status_code == 403
     assert client.get("/api/audit", headers=tech).status_code == 403
-    assert client.post("/api/work-orders", json={"asset_id": "ast_pr250", "symptoms": "test fault"}, headers=admin).status_code == 403
+    assert client.post("/api/users", json={"name": "X", "email": "x@x.example", "role": "technician", "password": "password12"},
+                       headers=tech).status_code == 403
+    for headers in (tech, sup, admin, login("anand@demo.linesaathi.in")):  # every role may report by voice
+        assert "voice.use" in client.get("/api/auth/me", headers=headers).json()["permissions"]
     me = client.get("/api/auth/me", headers=sup).json()
     assert me["approval_limit"] == 10000 and "approval.decide" in me["permissions"]
 

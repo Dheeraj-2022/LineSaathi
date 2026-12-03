@@ -44,10 +44,13 @@ def test_voice_session_full_flow(client, login, store):
     assert store.query("voice_sessions", [("user_id", "==", "usr_ravi")])[0]["ended_at"]
 
 
-def test_voice_rejects_non_floor_roles_and_bad_token(client):
-    tok = client.post("/api/auth/login", json={"email": "admin@demo.linesaathi.in", "password": "LineSaathi@2026"}).json()["token"]
-    with client.websocket_connect(f"/ws/voice?token={tok}") as ws:
-        assert ws.receive_json()["type"] == "error"
+def test_voice_open_to_every_role_but_rejects_bad_token(client):
+    for email, name in (("admin@demo.linesaathi.in", "Priya"), ("anand@demo.linesaathi.in", "Anand")):
+        tok = client.post("/api/auth/login", json={"email": email, "password": "LineSaathi@2026"}).json()["token"]
+        with client.websocket_connect(f"/ws/voice?token={tok}") as ws:
+            ws.send_json({"type": "start", "mode": "auto", "language": "en"})
+            assert _until(ws, lambda m: m["type"] in ("session", "error"))["type"] == "session"
+            assert name in _agent_says(ws)
     with client.websocket_connect("/ws/voice?token=bad") as ws:
         try:
             ws.receive_json()

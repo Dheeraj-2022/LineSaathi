@@ -146,14 +146,20 @@ def test_unknown_part_and_incompatible_part_rejected(gate, actor):
 
 def test_role_permissions(gate, actor):
     wo = _open_pr250(gate, actor)
-    with pytest.raises(Forbidden):
-        gate.open_work_order(actor("usr_anand"), asset_id="ast_pr250", symptoms="test breakdown")
-    with pytest.raises(Forbidden):
-        gate.create_proposal(actor("usr_priya"), wo["id"], "purchase_request", {"part_number": "SK-250"})
+    with pytest.raises(Forbidden):  # Ravi may not cancel; supervisors and the maintenance head may
+        gate.cancel_work_order(actor("usr_ravi"), wo["id"], "not mine")
     with pytest.raises(Forbidden):  # Lakshmi works on lines 1-2, PR-250 is on line 3
         gate.create_proposal(actor("usr_lakshmi"), wo["id"], "purchase_request", {"part_number": "SK-250"})
     with pytest.raises(Forbidden):  # Kavya supervises lines 1-2
         gate.cancel_work_order(actor("usr_kavya"), wo["id"], "not mine")
+
+
+def test_head_and_admin_can_report_and_work_a_breakdown(gate, actor):
+    anand, priya = actor("usr_anand"), actor("usr_priya")
+    wo = gate.open_work_order(anand, asset_id="ast_pr250", symptoms="test breakdown")["work_order"]
+    assert wo["reported_by"] == "usr_anand"
+    p = gate.create_proposal(priya, wo["id"], "purchase_request", {"part_number": "SK-250", "quantity": 1})["proposal"]
+    assert p["work_order_id"] == wo["id"]
 
 
 def test_no_self_approval(gate, actor, store):
