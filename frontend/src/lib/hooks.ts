@@ -52,42 +52,93 @@ export interface LiveEvent {
   purchase_request_number?: string | null;
 }
 
-/** Subscribes to /ws/events with automatic reconnect. */
+/**
+ * One shared /ws/events connection for every subscriber (the shell and the page each subscribe). It reconnects with
+ * backoff, and closes only after a short grace period once nobody listens, so page changes (and React StrictMode's
+ * mount-unmount-mount in development) reuse the socket instead of opening and aborting one each time.
+ */
+const eventsHub = {
+  ws: null as WebSocket | null,
+  url: "",
+  connected: false,
+  retry: 1000,
+  retryTimer: undefined as number | undefined,
+  closeTimer: undefined as number | undefined,
+  listeners: new Set<(e: LiveEvent) => void>(),
+  watchers: new Set<(connected: boolean) => void>(),
+};
+
+function setHubConnected(c: boolean) {
+  eventsHub.connected = c;
+  eventsHub.watchers.forEach((w) => w(c));
+}
+
+function hubConnect() {
+  window.clearTimeout(eventsHub.retryTimer);
+  eventsHub.retryTimer = undefined;
+  const url = wsUrl("/ws/events");
+  const ws = new WebSocket(url);
+  eventsHub.ws = ws;
+  eventsHub.url = url;
+  ws.onopen = () => {
+    eventsHub.retry = 1000;
+    setHubConnected(true);
+  };
+  ws.onmessage = (m) => {
+    try {
+      const ev = JSON.parse(m.data as string) as LiveEvent;
+      if (ev.type !== "hello") eventsHub.listeners.forEach((l) => l(ev));
+    } catch {
+      /* ignore malformed */
+    }
+  };
+  ws.onclose = () => {
+    if (eventsHub.ws !== ws) return; // replaced on purpose (stopped, or the token changed)
+    eventsHub.ws = null;
+    setHubConnected(false);
+    if (eventsHub.listeners.size) {
+      eventsHub.retry = Math.min(eventsHub.retry * 2, 15000);
+      eventsHub.retryTimer = window.setTimeout(hubConnect, eventsHub.retry);
+    }
+  };
+}
+
+function hubStop() {
+  window.clearTimeout(eventsHub.retryTimer);
+  eventsHub.retryTimer = undefined;
+  const ws = eventsHub.ws;
+  eventsHub.ws = null;
+  if (ws?.readyState === WebSocket.CONNECTING) ws.onopen = () => ws.close(); // finish the handshake, then close cleanly
+  else ws?.close();
+  setHubConnected(false);
+}
+
+function hubSubscribe(listener: (e: LiveEvent) => void, watcher: (connected: boolean) => void): () => void {
+  window.clearTimeout(eventsHub.closeTimer);
+  eventsHub.listeners.add(listener);
+  eventsHub.watchers.add(watcher);
+  if (eventsHub.ws && eventsHub.url !== wsUrl("/ws/events")) hubStop(); // signed in as someone else
+  if (!eventsHub.ws && eventsHub.retryTimer === undefined) hubConnect();
+  return () => {
+    eventsHub.listeners.delete(listener);
+    eventsHub.watchers.delete(watcher);
+    if (!eventsHub.listeners.size) {
+      window.clearTimeout(eventsHub.closeTimer);
+      eventsHub.closeTimer = window.setTimeout(() => { if (!eventsHub.listeners.size) hubStop(); }, 3000);
+    }
+  };
+}
+
+/** Subscribes to /ws/events (shared connection, automatic reconnect). Returns whether it is connected. */
 export function useLiveEvents(onEvent: (e: LiveEvent) => void): boolean {
   const handler = useRef(onEvent);
   handler.current = onEvent;
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState(eventsHub.connected);
 
   useEffect(() => {
-    let ws: WebSocket | null = null;
-    let stopped = false;
-    let retry = 1000;
-    let timer: number | undefined;
-    const connect = () => {
-      ws = new WebSocket(wsUrl("/ws/events"));
-      ws.onopen = () => {
-        setConnected(true);
-        retry = 1000;
-      };
-      ws.onmessage = (m) => {
-        try {
-          const ev = JSON.parse(m.data as string) as LiveEvent;
-          if (ev.type !== "hello") handler.current(ev);
-        } catch {
-          /* ignore malformed */
-        }
-      };
-      ws.onclose = () => {
-        setConnected(false);
-        if (!stopped) timer = window.setTimeout(connect, (retry = Math.min(retry * 2, 15000)));
-      };
-    };
-    connect();
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-      ws?.close();
-    };
+    const listener = (e: LiveEvent) => handler.current(e);
+    setConnected(eventsHub.connected);
+    return hubSubscribe(listener, setConnected);
   }, []);
   return connected;
 }
