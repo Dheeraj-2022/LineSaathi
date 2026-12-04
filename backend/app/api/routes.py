@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, File, Form, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.api.deps import current_actor, idempotency_key, require, store_dep
@@ -330,9 +331,10 @@ async def upload_document(file: UploadFile = File(...), title: str = Form(""), d
                           actor: Actor = Depends(require("admin.manage")), store: DocumentStore = Depends(store_dep)):
     raw = await file.read()
     split = lambda s: [x.strip() for x in s.replace(";", ",").split(",") if x.strip()]  # noqa: E731
-    return documents.ingest_document(store, actor, filename=file.filename or "upload", raw=raw, title=title, doc_type=doc_type,
-                                     make=make, model=model, revision=revision, language=language,
-                                     asset_types=split(asset_types), asset_codes=split(asset_codes))
+    # in a worker thread: extraction (and OCR of scanned pages, one Gemini call per page) must not block the event loop
+    return await run_in_threadpool(documents.ingest_document, store, actor, filename=file.filename or "upload", raw=raw, title=title,
+                                   doc_type=doc_type, make=make, model=model, revision=revision, language=language,
+                                   asset_types=split(asset_types), asset_codes=split(asset_codes))
 
 
 class WithdrawIn(BaseModel):

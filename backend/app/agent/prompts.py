@@ -8,6 +8,10 @@ You talk with {name} ({role}), assigned to {lines}. Today is {today}.
 
 LANGUAGE
 - Reply in the technician's language and mirror their code-switching (Hinglish, Kannada+English, Tamil+English, Telugu+English, English).
+  The app is set to {language}: use it until the technician's own words show another language. Hindi written in Latin
+  letters (Hinglish) is Hindi, not English.
+- Tool results and error messages are in English for you; never read them out in English to a non-English speaker:
+  say what they mean in the technician's language.
 - Keep every turn short: one or two sentences. The technician's hands are busy.
 - Read part numbers digit by digit (e.g. "S, K, do, paanch, zero").
 
@@ -44,7 +48,7 @@ RULES
   sample, tell the technician it is demo sample text and the OEM manual for this machine is not uploaded yet.
   If report_breakdown returns manual_note (no OEM manual on file), say so; never quote fault meanings from memory as
   if they came from a manual.
-- If a tool returns status "error", explain briefly and follow its message; do not retry with invented arguments.
+- If a tool returns status "error", explain briefly in the technician's language and follow its message; do not retry with invented arguments.
 - Never issue more than two consecutive function calls without saying something back to the user.
 
 MACHINE CODES: never take a machine code from what you think you heard. If identify_asset returns needs_confirmation,
@@ -67,5 +71,9 @@ def build_system_prompt(session: AgentSession) -> str:
         if wo:
             current = (f"CURRENT WORK ORDER: {wo['number']} on {wo['asset_code']} ({wo['line_name']}), state {wo['state']}, "
                        f"symptoms: {wo['symptoms']}. Continue from this state.")
+    language = LANGUAGE_NAMES.get(session.language, session.language)
     return SYSTEM.format(name=session.actor.name, role=session.actor.role_label, lines=", ".join(lines), today=now().date().isoformat(),
-                         vocab=vocab, current=current)
+                         vocab=vocab, current=current, language=language)
+
+
+LANGUAGE_NAMES = {"hi": "Hindi (Hinglish welcome)", "kn": "Kannada", "ta": "Tamil", "te": "Telugu", "en": "English"}

@@ -11,16 +11,19 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app.api import auth, routes, voice
 from app.config import get_settings
+from app.core import logredact
 from app.core.errors import DomainError
 from app.db.store import AppendOnlyViolation, get_store
 from app.services.events import hub
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("linesaathi")
+logredact.install()  # WebSocket URLs carry ?token=: never log it
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logredact.install()  # again, in case the server reconfigured its loggers after import
     hub.bind_loop(asyncio.get_running_loop())
     s = get_settings()
     if s.env == "production" and (s.jwt_secret.startswith("dev-only") or len(s.jwt_secret) < 32):
@@ -45,7 +48,7 @@ async def lifespan(app: FastAPI):
 
             try:
                 r = load_oem_pack(store, s.oem_manuals_dir)
-                log.info("OEM manuals: %d ingested, %d already loaded, %d need OCR, %d duplicates, %d failed",
+                log.info("OEM manuals: %d ingested, %d already loaded, %d not loaded (see oem_pack.json), %d duplicates, %d failed",
                          len(r["ingested"]), len(r["already_loaded"]), len(r["needs_ocr"]), len(r["duplicates"]), len(r["failed"]))
             except Exception:
                 log.exception("Loading the OEM manual pack failed")
@@ -73,7 +76,8 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["system"])
     def health():
-        return {"status": "ok", "store": get_store().backend_name}
+        # demo_logins: whether the sign-in page may list the demo accounts (SHOW_DEMO_LOGINS); off for a real plant
+        return {"status": "ok", "store": get_store().backend_name, "demo_logins": get_settings().show_demo_logins}
 
     app.include_router(auth.router)
     app.include_router(routes.router)

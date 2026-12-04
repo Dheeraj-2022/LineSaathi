@@ -112,6 +112,21 @@ def _pdftotext(raw: bytes) -> list[str] | None:
 
 
 def extract_pages(filename: str, raw: bytes) -> list[str]:
+    return extract_pages_ocr(filename, raw)[0]
+
+
+def extract_pages_ocr(filename: str, raw: bytes) -> tuple[list[str], list[int]]:
+    """Page texts, plus the 1-based numbers of PDF pages that had no text layer and were OCR'd (see services/ocr.py)."""
+    pages = _extract_text_layer(filename, raw)
+    if filename.lower().endswith(".pdf") or raw[:5] == b"%PDF-":
+        from app.services.ocr import ocr_missing_pages
+
+        filled, ocr_pages = ocr_missing_pages(raw, pages)
+        return [_clean(p) for p in filled], ocr_pages
+    return pages, []
+
+
+def _extract_text_layer(filename: str, raw: bytes) -> list[str]:
     name = filename.lower()
     if name.endswith(".pdf") or raw[:5] == b"%PDF-":
         fast = _pdftotext(raw)
@@ -133,7 +148,7 @@ def extract_pages(filename: str, raw: bytes) -> list[str]:
         text = raw.decode("utf-8-sig", errors="replace")
         # form feeds mark pages in text exports; otherwise the whole file is page 1
         return [_clean(p) for p in text.split("\f")]
-    raise ValidationFailed("Upload a PDF (with a text layer), .txt or .md file")
+    raise ValidationFailed("Upload a PDF, .txt or .md file")
 
 
 def _clean(text: str) -> str:
@@ -208,9 +223,11 @@ def part_numbers_in(text: str, catalogue: list[str]) -> list[str]:
 def ingest_document(store: DocumentStore, actor: Actor, *, filename: str, raw: bytes, title: str, doc_type: str = "manual",
                     make: str = "", model: str = "", revision: str = "", language: str = "en",
                     asset_types: list[str] | None = None, asset_codes: list[str] | None = None,
-                    pages: list[str] | None = None, source: str = "", max_bytes: int = MAX_BYTES) -> dict:
-    """Ingest one manual / SOP. ``pages`` may carry text already extracted from ``raw`` (bulk loads cache it);
-    ``raw`` is still required, because its sha256 identifies the document."""
+                    pages: list[str] | None = None, ocr_pages: list[int] | None = None, source: str = "",
+                    max_bytes: int = MAX_BYTES) -> dict:
+    """Ingest one manual / SOP. ``pages`` may carry text already extracted from ``raw`` (bulk loads cache it), with
+    ``ocr_pages`` naming the pages whose text came from OCR; ``raw`` is still required, because its sha256
+    identifies the document."""
     actor.require("admin.manage")
     if doc_type not in UPLOADED:
         raise ValidationFailed("doc_type must be 'manual' or 'sop'")
@@ -234,10 +251,19 @@ def ingest_document(store: DocumentStore, actor: Actor, *, filename: str, raw: b
     if unknown:
         raise ValidationFailed(f"Unknown asset code(s): {', '.join(unknown)}")
 
-    pages = [_clean(p) for p in pages] if pages is not None else extract_pages(filename, raw)
+    if pages is not None:
+        pages, ocr_pages = [_clean(p) for p in pages], list(ocr_pages or [])
+    else:
+        pages, ocr_pages = extract_pages_ocr(filename, raw)
+    ocr_set = set(ocr_pages)
     chars = sum(len(p) for p in pages)
     if chars < 40:
-        raise ValidationFailed("No extractable text. This looks like a scanned PDF: run OCR (e.g. Document AI or ocrmypdf) and upload again.")
+        from app.services.ocr import enabled as ocr_enabled
+
+        if ocr_enabled():
+            raise ValidationFailed("No extractable text, even after OCR. Check that the file is a readable manual (not blank or a photo of a diagram).")
+        raise ValidationFailed("No extractable text. This looks like a scanned PDF and OCR is off on this server "
+                               "(it needs Gemini configured and OCR_ENABLED=true): run OCR (e.g. ocrmypdf) and upload again.")
     sections = split_sections(pages)
     catalogue = [p["part_number"] for p in t.list("spare_parts")]
     provenance = UPLOADED[doc_type]
@@ -250,14 +276,14 @@ def ingest_document(store: DocumentStore, actor: Actor, *, filename: str, raw: b
         for i, (body, p0, p1) in enumerate(chunk_section_pages(sec)):
             heading = sec.heading or (f"Page {p0}" if p0 == p1 else f"Pages {p0}-{p1}")
             chunks.append({**base, "section": heading + (f" (part {i + 1})" if i else ""), "content": body,
-                           "page_start": p0, "page_end": p1,
+                           "page_start": p0, "page_end": p1, "ocr": any(p in ocr_set for p in range(p0, p1 + 1)),
                            "safety": bool(_SAFETY.search(body) or _SAFETY.search(sec.heading)),
                            "part_numbers": part_numbers_in(body, catalogue)})
     if not chunks:
         raise ValidationFailed("No sections could be extracted from this document")
 
     lib = {"org_id": actor.org_id, "title": title, "doc_type": doc_type, "filename": filename, "sha256": sha, "bytes": len(raw),
-           "pages": len(pages), "sections": len(sections), "chunks": len(chunks), "make": make.strip(), "model": model.strip(),
+           "pages": len(pages), "ocr_pages": sorted(ocr_set), "sections": len(sections), "chunks": len(chunks), "make": make.strip(), "model": model.strip(),
            "revision": revision.strip(), "language": language, "asset_types": asset_types, "asset_codes": asset_codes,
            "provenance": provenance, "source": source.strip(), "status": "ingesting", "uploaded_by": actor.user_id,
            "uploaded_by_name": actor.name,
@@ -281,8 +307,9 @@ def ingest_document(store: DocumentStore, actor: Actor, *, filename: str, raw: b
         raise
     patch = {"status": "ready", "ready_at": now_iso()}
     _audited(store, actor, actor.org_id, lambda txn: txn.update("document_library", lib_id, patch), "document.ingested", "document",
-             lib_id, f"{doc_type.upper()} '{title}' ingested: {len(pages)} pages, {len(sections)} sections, {len(chunks)} chunks",
-             {"sha256": sha, "safety_sections": lib["safety_sections"], "part_numbers": lib["part_numbers"]})
+             lib_id, f"{doc_type.upper()} '{title}' ingested: {len(pages)} pages, {len(sections)} sections, {len(chunks)} chunks"
+             + (f", {len(ocr_set)} pages OCR'd" if ocr_set else ""),
+             {"sha256": sha, "safety_sections": lib["safety_sections"], "part_numbers": lib["part_numbers"], "ocr_pages": sorted(ocr_set)})
     return {**lib, **patch, "id": lib_id}
 
 

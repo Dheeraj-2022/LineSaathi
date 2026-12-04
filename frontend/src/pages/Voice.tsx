@@ -130,9 +130,8 @@ export function Voice() {
           addLine(role, m.text as string, !!m.final);
           if (role === "agent" && m.final && modeRef.current !== "gemini_live") {
             setStatus("speaking");
-            speak(m.text as string, speechLang(langRef.current), () => {
-              if (statusRef.current === "speaking") setStatus("idle");
-            });
+            // functional update: the end can come before "speaking" is even rendered (no voice for the language)
+            speak(m.text as string, speechLang(langRef.current), () => setStatus((s) => (s === "speaking" ? "idle" : s)));
           }
           break;
         }
@@ -185,8 +184,15 @@ export function Voice() {
     const micRef = mic.current;
     const playerRef = player.current;
     return () => {
-      try { sock.send(JSON.stringify({ type: "close" })); } catch { /* closed */ }
-      sock.close();
+      if (sock.readyState === WebSocket.CONNECTING) {
+        // Left before the handshake finished (e.g. React StrictMode's dev remount): detach, never send "start" (no
+        // Gemini session is opened), and close cleanly once open instead of aborting the handshake mid-way.
+        sock.onmessage = sock.onerror = sock.onclose = null;
+        sock.onopen = () => sock.close();
+      } else {
+        try { sock.send(JSON.stringify({ type: "close" })); } catch { /* closed */ }
+        sock.close();
+      }
       micRef.close();
       playerRef.close();
       stopSpeaking();
