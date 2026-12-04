@@ -95,7 +95,8 @@ def publish_sinks(events: list[dict]) -> None:
 
 
 def verify_chain(store: DocumentStore, org_id: str) -> dict:
-    events = store.query("audit_events", [("org_id", "==", org_id)], order_by="seq")
+    # newest-first + reverse: the (org_id, seq DESC) index is the one the audit list already uses
+    events = store.query("audit_events", [("org_id", "==", org_id)], order_by="seq", desc=True)[::-1]
     prev = GENESIS
     for i, ev in enumerate(events, start=1):
         if ev["seq"] != i:

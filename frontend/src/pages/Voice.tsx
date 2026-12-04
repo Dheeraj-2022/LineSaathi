@@ -113,7 +113,12 @@ export function Voice() {
     ws.current = sock;
     sock.onopen = () => sock.send(JSON.stringify({ type: "start", mode: "auto", language: langRef.current, work_order_id: params.get("wo") }));
     sock.onmessage = (ev) => {
-      const m = JSON.parse(ev.data as string) as Record<string, unknown> & { type: string };
+      let m: Record<string, unknown> & { type: string };
+      try {
+        m = JSON.parse(ev.data as string) as Record<string, unknown> & { type: string };
+      } catch {
+        return; // not a JSON control message
+      }
       switch (m.type) {
         case "session":
           modeRef.current = m.mode as string;

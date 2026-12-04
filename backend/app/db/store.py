@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import threading
 import time
@@ -27,6 +28,7 @@ from typing import Any, Callable, Iterable, TypeVar
 
 T = TypeVar("T")
 Filter = tuple[str, str, Any]
+log = logging.getLogger("linesaathi.store")
 
 APPEND_ONLY = frozenset({"audit_events", "approval_decisions", "transcript_entries", "tool_executions"})
 
@@ -59,6 +61,12 @@ def _get_field(doc: dict, path: str) -> Any:
             return None
         cur = cur.get(part)
     return cur
+
+
+def _sort_limit(docs: list[dict], order_by: str | None, desc: bool, limit: int | None) -> list[dict]:
+    if order_by:
+        docs.sort(key=lambda d: (_get_field(d, order_by) is None, _get_field(d, order_by) or ""), reverse=desc)
+    return docs[:limit] if limit else docs
 
 
 def _match(doc: dict, filters: Iterable[Filter]) -> bool:
@@ -182,11 +190,7 @@ class LocalStore(DocumentStore):
 
     def _query_nolock(self, collection, filters, order_by, desc, limit):
         docs = [d for d in self._data.get(collection, {}).values() if _match(d, filters or [])]
-        if order_by:
-            docs.sort(key=lambda d: (_get_field(d, order_by) is None, _get_field(d, order_by) or ""), reverse=desc)
-        if limit:
-            docs = docs[:limit]
-        return copy.deepcopy(docs)
+        return copy.deepcopy(_sort_limit(docs, order_by, desc, limit))
 
     def _apply(self, op, collection, doc_id, data):
         coll = self._data.setdefault(collection, {})
@@ -316,8 +320,7 @@ class _FirestoreTxn(Txn):
         return {**snap.to_dict(), "id": snap.id} if snap.exists else None
 
     def query(self, collection, filters=None, order_by=None, desc=False, limit=None):
-        q = self._s._build_query(collection, filters, order_by, desc, limit)
-        return [{**d.to_dict(), "id": d.id} for d in q.stream(transaction=self._t)]
+        return self._s._run_query(collection, filters, order_by, desc, limit, transaction=self._t)
 
     def create(self, collection, doc_id, data):
         self._t.create(self._s._client.collection(collection).document(doc_id), {**data, "id": doc_id})
@@ -357,8 +360,26 @@ class FirestoreStore(DocumentStore):
         snap = self._client.collection(collection).document(doc_id).get()
         return {**snap.to_dict(), "id": snap.id} if snap.exists else None
 
+    def _run_query(self, collection, filters, order_by, desc, limit, transaction=None):
+        from google.api_core.exceptions import FailedPrecondition
+
+        def run(ob, d, lim):
+            return [{**s.to_dict(), "id": s.id} for s in self._build_query(collection, filters, ob, d, lim).stream(transaction=transaction)]
+
+        try:
+            return run(order_by, desc, limit)
+        except FailedPrecondition as e:
+            # A composite index is missing or still building. Equality filters alone need no composite index, so
+            # fetch without the ordering and sort here: slower, but the page works instead of returning a 500.
+            if not order_by or "index" not in str(e).lower():
+                raise
+            log.warning("Firestore index missing for %s %s order_by=%s %s; sorting in memory. Add it to "
+                        "firestore.indexes.json and run deploy/firestore_indexes.sh. Firestore said: %s",
+                        collection, [(f, op) for f, op, _ in filters or []], order_by, "desc" if desc else "asc", e)
+            return _sort_limit(run(None, False, None), order_by, desc, limit)
+
     def query(self, collection, filters=None, order_by=None, desc=False, limit=None):
-        return [{**d.to_dict(), "id": d.id} for d in self._build_query(collection, filters, order_by, desc, limit).stream()]
+        return self._run_query(collection, filters, order_by, desc, limit)
 
     def create(self, collection, doc_id, data):
         from google.api_core.exceptions import AlreadyExists as GAE

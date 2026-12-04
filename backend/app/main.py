@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -73,6 +74,16 @@ def create_app() -> FastAPI:
     @app.exception_handler(AppendOnlyViolation)
     async def append_only(_: Request, e: AppendOnlyViolation):
         return JSONResponse(status_code=403, content={"error": "append_only", "message": str(e)})
+
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, e: Exception):
+        # Anything unhandled: log the traceback under an id and answer in the API's JSON error shape (never a bare
+        # "Internal Server Error" text the client cannot parse). Internal details stay in the log, not the response.
+        err_id = uuid.uuid4().hex[:8]
+        log.error("Unhandled error %s on %s %s", err_id, request.method, request.url.path, exc_info=e)
+        return JSONResponse(status_code=500, content={
+            "error": "internal", "message": f"The server hit an unexpected error. Try again; if it keeps happening, "
+                                            f"report error id {err_id}.", "details": {"error_id": err_id}})
 
     @app.get("/api/health", tags=["system"])
     def health():
