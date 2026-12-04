@@ -128,7 +128,7 @@ function UploadCard({ onDone }: { onDone: () => void }) {
     }
   };
   return (
-    <Card title="Upload a manual or SOP" subtitle="PDF with a text layer, .txt or .md. Scanned PDFs need OCR first." icon={<Upload className="size-4" />}>
+    <Card title="Upload a manual or SOP" subtitle="PDF, .txt or .md. Scanned pages are read with OCR (Gemini)." icon={<Upload className="size-4" />}>
       <div className="space-y-4">
         <button type="button" onClick={() => file.current?.click()}
           className={cx("flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-6 text-center transition",

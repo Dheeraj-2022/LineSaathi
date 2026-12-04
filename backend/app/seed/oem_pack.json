@@ -66,12 +66,12 @@
     {
       "file": "MHS-Handout.pdf",
       "sha256": "f8946bec4a612fd115e2f779d956c4c29a9006a4399e681ae2a57fe85a9e7c4f",
-      "reason": "No text layer: a 4-page marketing leaflet ('Hi-Speed Leaflet Aug'15', CorelDRAW, text converted to curves). Needs OCR, and it is not a maintenance manual."
+      "reason": "ISGEC MHS Series high-speed mechanical press marketing leaflet (4 pages, no text layer; Gemini OCR reads all 4 pages since 4 Dec 2026). Not loaded: it is not a maintenance manual and the plant has no ISGEC press (PP-100 is a Kirloskar KMP-100)."
     },
     {
       "file": "T-Facts-Special-Features-Custom-Screen-24V-DC-M-G-Codes.pdf",
       "sha256": "66b5acfc6a12d7d041f53bf9f07c7202bb5b1de0c20a56b06143fb04065f4d57",
-      "reason": "No text layer (image-only PDF). Needs OCR (e.g. ocrmypdf or Document AI) before upload; it is also not mapped to a plant asset."
+      "reason": "ACE Designers CNC lathe 'T Facts' feature sheet (custom screens, 24V DC terminals, M/G-code list; 5 pages, no text layer; Gemini OCR reads all 5 pages since 4 Dec 2026). Not loaded: the plant has no ACE lathe (CNC-07 is an LMW LL 20). Map it to an asset here to load it."
     }
   ]
 }

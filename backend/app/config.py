@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     # Folder of real OEM manuals + oem_pack.json (see app/seed/oem_pack.py). Loaded after the demo seed when present.
     oem_manuals_dir: str = str(BACKEND_DIR.parent / "OEM Manuals")
     load_oem_pack_on_startup: bool = True
+    # OCR of PDF pages without a text layer (scanned manuals), via Gemini (see app/services/ocr.py).
+    # Needs Gemini configured; OCR_MODEL empty = the text model + its fallbacks.
+    ocr_enabled: bool = True
+    ocr_model: str | None = None
+    ocr_max_pages: int = 300  # per document
+    ocr_concurrency: int = 4  # parallel page requests
 
     # --- Optional Google integrations -------------------------------------
     google_chat_webhook_url: str | None = None

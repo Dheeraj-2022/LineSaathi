@@ -48,7 +48,7 @@ async def lifespan(app: FastAPI):
 
             try:
                 r = load_oem_pack(store, s.oem_manuals_dir)
-                log.info("OEM manuals: %d ingested, %d already loaded, %d need OCR, %d duplicates, %d failed",
+                log.info("OEM manuals: %d ingested, %d already loaded, %d not loaded (see oem_pack.json), %d duplicates, %d failed",
                          len(r["ingested"]), len(r["already_loaded"]), len(r["needs_ocr"]), len(r["duplicates"]), len(r["failed"]))
             except Exception:
                 log.exception("Loading the OEM manual pack failed")

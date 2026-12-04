@@ -73,15 +73,26 @@ def survey(folder: Path) -> dict:
 
 
 def cached_pages(path: Path, sha: str, cache_dir: Path = CACHE_DIR) -> list[str]:
-    from app.services.documents import extract_pages
+    return cached_pages_ocr(path, sha, cache_dir)[0]
+
+
+def cached_pages_ocr(path: Path, sha: str, cache_dir: Path = CACHE_DIR) -> tuple[list[str], list[int]]:
+    """Page texts and the pages that were OCR'd. The cache is a list (text layer only, written before OCR existed)
+    or {"pages": [...], "ocr_pages": [...]}. A cached document with empty pages is re-extracted once OCR is on."""
+    from app.services import ocr
+    from app.services.documents import extract_pages_ocr
 
     cache = cache_dir / f"{sha}.json"
     if cache.exists():
-        return json.loads(cache.read_text(encoding="utf-8"))
-    pages = extract_pages(path.name, path.read_bytes())
+        data = json.loads(cache.read_text(encoding="utf-8"))
+        pages, ocr_pages = (data, []) if isinstance(data, list) else (data["pages"], data.get("ocr_pages", []))
+        if not (ocr.enabled() and isinstance(data, list) and sum(len(p) for p in pages) < 40):
+            return pages, ocr_pages
+    pages, ocr_pages = extract_pages_ocr(path.name, path.read_bytes())
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(pages, ensure_ascii=False), encoding="utf-8")
-    return pages
+    payload = {"pages": pages, "ocr_pages": ocr_pages} if ocr_pages else pages
+    cache.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return pages, ocr_pages
 
 
 def load_oem_pack(store: DocumentStore, folder: Path | str | None = None, *, cache_dir: Path = CACHE_DIR) -> dict:
@@ -106,10 +117,11 @@ def load_oem_pack(store: DocumentStore, folder: Path | str | None = None, *, cac
             continue
         path = Path(d["path"])
         try:
-            pages = cached_pages(path, d["sha256"], cache_dir)
+            pages, ocr_pages = cached_pages_ocr(path, d["sha256"], cache_dir)
             lib = ingest_document(store, actor, filename=d["file"], raw=path.read_bytes(), title=d["title"], doc_type="manual",
                                   make=d.get("make", ""), model=d.get("model", ""), revision=d.get("revision", ""), language="en",
-                                  asset_codes=d.get("asset_codes", []), pages=pages, source=f"OEM Manuals/{d['found_as']}",
+                                  asset_codes=d.get("asset_codes", []), pages=pages, ocr_pages=ocr_pages,
+                                  source=f"OEM Manuals/{d['found_as']}",
                                   max_bytes=BULK_MAX_BYTES)
             report["ingested"].append({"title": d["title"], "assets": d.get("asset_codes", []), "pages": lib["pages"],
                                        "sections": lib["sections"], "chunks": lib["chunks"], "safety_sections": lib["safety_sections"]})
