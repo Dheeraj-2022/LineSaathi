@@ -35,20 +35,39 @@ async function request<T>(method: string, path: string, body?: unknown, opts: { 
     throw new ApiError(0, "network", "Cannot reach the LineSaathi server. Check the connection and try again.");
   }
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as unknown) : null;
+  // A proxy, load balancer or crashed handler can answer with plain text or HTML: never surface a JSON parse error.
+  let data: unknown = null;
+  let isJson = !text;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+      isJson = true;
+    } catch {
+      /* not JSON */
+    }
+  }
   if (!res.ok) {
     const d = (data ?? {}) as { error?: string; message?: string; detail?: unknown; details?: Record<string, unknown> };
     if (res.status === 401 && path !== "/api/auth/login") {
       tokenStore.clear();
       window.dispatchEvent(new Event("linesaathi:logout"));
     }
-    let msg = d.message ?? `Request failed (${res.status})`;
+    let msg = d.message ?? (typeof d.detail === "string" ? d.detail : statusMessage(res.status));
     if (Array.isArray(d.detail)) {
       msg = (d.detail as { loc: string[]; msg: string }[]).map((e) => `${e.loc.slice(1).join(".")}: ${e.msg}`).join("; ");
     }
     throw new ApiError(res.status, d.error ?? "error", msg, d.details ?? {});
   }
+  if (!isJson) throw new ApiError(res.status, "bad_response", "The server sent an unexpected response. Reload the page and try again.");
   return data as T;
+}
+
+export function statusMessage(status: number): string {
+  if (status === 502 || status === 503 || status === 504) return "The server is temporarily unavailable. Try again in a moment.";
+  if (status >= 500) return `The server hit an unexpected error (${status}). Try again; if it keeps happening, tell your admin.`;
+  if (status === 404) return "Not found.";
+  if (status === 403) return "You do not have permission to do this.";
+  return `Request failed (${status})`;
 }
 
 export const api = {

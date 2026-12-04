@@ -6,6 +6,7 @@
     { "collectionGroup": "work_orders", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "org_id", "order": "ASCENDING" }, { "fieldPath": "id", "order": "ASCENDING" }, { "fieldPath": "reported_at", "order": "DESCENDING" }]},
     { "collectionGroup": "maintenance_records", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "org_id", "order": "ASCENDING" }, { "fieldPath": "asset_id", "order": "ASCENDING" }, { "fieldPath": "date", "order": "DESCENDING" }]},
     { "collectionGroup": "audit_events", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "org_id", "order": "ASCENDING" }, { "fieldPath": "seq", "order": "DESCENDING" }]},
+    { "collectionGroup": "audit_events", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "org_id", "order": "ASCENDING" }, { "fieldPath": "seq", "order": "ASCENDING" }]},
     { "collectionGroup": "audit_events", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "org_id", "order": "ASCENDING" }, { "fieldPath": "work_order_id", "order": "ASCENDING" }, { "fieldPath": "seq", "order": "ASCENDING" }]},
     { "collectionGroup": "audit_events", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "org_id", "order": "ASCENDING" }, { "fieldPath": "work_order_id", "order": "ASCENDING" }, { "fieldPath": "seq", "order": "DESCENDING" }]},
     { "collectionGroup": "audit_events", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "org_id", "order": "ASCENDING" }, { "fieldPath": "action", "order": "ASCENDING" }, { "fieldPath": "seq", "order": "DESCENDING" }]},

@@ -20,13 +20,15 @@ Review `deploy/cloudrun.sh` first. It creates billable resources. The scripts ru
 ```bash
 git clone https://github.com/Dheeraj-2022/LineSaathi.git && cd LineSaathi
 export PROJECT_ID=your-project                 # billing enabled; you need Owner (or Editor + IAM admin)
-bash deploy/cloudrun.sh                        # APIs, Firestore, 31 composite indexes, service account, JWT secret, build + deploy
+bash deploy/cloudrun.sh                        # APIs, Firestore, 32 composite indexes, service account, JWT secret, build + deploy
 bash deploy/seed_firestore.sh                  # first deploy only: demo plant + users (skipped if already seeded)
 ```
 
 - `MIN_INSTANCES=0 bash deploy/cloudrun.sh` avoids paying for an idle instance, at the cost of a cold start on the first request.
-- The Firestore indexes build in the background for a few minutes. Until they are `READY`, list pages can fail with
-  `FAILED_PRECONDITION`. Check them with `gcloud firestore indexes composite list`.
+- The Firestore indexes build in the background for a few minutes. Until they are `READY`, a query that needs one is
+  answered by sorting in memory (slower), and the service logs `Firestore index missing for ...`. Check them with
+  `gcloud firestore indexes composite list`. After adding an index to `firestore.indexes.json`, run
+  `PROJECT_ID=... bash deploy/firestore_indexes.sh`; `tests/test_prod_errors.py` fails if an API read lacks its index.
 - The real OEM manuals are in the repository's `OEM Manuals` folder but not in the container image. To load them into
   Firestore, run `bash deploy/seed_firestore.sh "$PWD/OEM Manuals"` from the clone. Without them, the Documents page has
   only the demo SOPs, and manuals can still be uploaded in the app.
